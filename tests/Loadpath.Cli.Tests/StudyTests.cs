@@ -117,6 +117,26 @@ public class StudyTests
         Assert.False(propped.AllPassed);
     }
 
+    /// <summary>What the joints say about a base is what the model does there, also where the frame needed a stiffer one.</summary>
+    [Fact]
+    public void Bases_are_reported_as_they_are_modelled()
+    {
+        StudyResult braced = Study.Run(House(), Plain);
+        Assert.All(braced.Joined.Decisions.Where(d => d.FixityRule == FixityRule.Base), d => Assert.Equal(Fixity.Pinned, d.Fixity));
+        Agree(braced);
+        StudyResult bare = Study.Run(House(braced: false), Plain with { Joints = new() { BeamToColumn = JointChoice.Pinned, BeamToBeam = JointChoice.Pinned } });
+        Assert.Contains(bare.Joined.Decisions, d => d.FixityRule == FixityRule.Base && d.Fixity == Fixity.Rigid);
+        Agree(bare);
+
+        static void Agree(StudyResult study)
+        {
+            Dictionary<string, Freedoms> held = study.Model.Nodes.ToDictionary(n => n.Id, n => n.Fixed);
+            JointDecision[] bases = [.. study.Joined.Decisions.Where(d => d.Rule == JointRule.Ground && d.FixityRule == FixityRule.Base)];
+            Assert.Equal(4, bases.Length);
+            Assert.All(bases, d => Assert.Equal(held[d.Node] == Freedoms.All, d.Fixity == Fixity.Rigid));
+        }
+    }
+
     /// <summary>
     /// A short beam lies across the head of a column like a see-saw and carries a post on each end, which carry the roof. Its joint
     /// to the column has to become rigid. Rigid roof beams would hold it as well, but badly.

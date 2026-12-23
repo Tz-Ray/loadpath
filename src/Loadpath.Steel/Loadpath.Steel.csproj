@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Step, Call and Function are keywords only in Visual Basic. -->
+    <NoWarn>$(NoWarn);CA1716</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Loadpath.Steel.Tests" />
+    <ProjectReference Include="../Loadpath.Model/Loadpath.Model.csproj" />
+  </ItemGroup>
+</Project>

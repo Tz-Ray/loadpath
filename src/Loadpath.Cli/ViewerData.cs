@@ -95,9 +95,13 @@ internal static class ViewerData
             HashSet<string> cases = [.. study.Model.Cases.Select(c => c.Name)];
             Array("results", shown, r => WriteResult(r, cases.Contains(r.Name)));
             json.WriteStartArray("modes");
+            if (study.Sway is VibrationMode sway)
+            {
+                WriteVibration(sway, "Building");
+            }
             foreach (VibrationMode mode in study.Vibration)
             {
-                WriteMode("Vibration", mode.Frequency, mode.Shape, () => Vector("share", mode.MassShare));
+                WriteVibration(mode, mode.Shape.IsLocal ? "Local" : null);
             }
             foreach (BucklingMode mode in study.Buckling)
             {
@@ -302,6 +306,15 @@ internal static class ViewerData
             });
             json.WriteEndObject();
         }
+
+        private void WriteVibration(VibrationMode mode, string? extent) => WriteMode("Vibration", mode.Frequency, mode.Shape, () =>
+        {
+            if (extent is not null)
+            {
+                json.WriteString("extent", extent);
+            }
+            Vector("share", mode.MassShare);
+        });
 
         private void WriteMode(string kind, double value, ModeShape shape, Action more)
         {

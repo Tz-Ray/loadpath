@@ -253,7 +253,9 @@ public class StudyTests
             Assert.All(result.GetProperty("members").EnumerateArray(), m => Assert.Equal(3 * m.GetProperty("at").GetArrayLength(), m.GetProperty("move").GetArrayLength()));
         }
         Assert.Equal(["Case", "Combination"], root.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("kind").GetString()!).Distinct());
-        Assert.NotEmpty(root.GetProperty("modes").EnumerateArray());
+        JsonElement[] modes = [.. root.GetProperty("modes").EnumerateArray()];
+        Assert.Equal("Building", modes[0].GetProperty("extent").GetString());
+        Assert.Contains(modes, m => m.GetProperty("kind").GetString() == "Vibration" && m.TryGetProperty("extent", out JsonElement e) && e.GetString() == "Local");
     }
 
     [Fact]
@@ -334,6 +336,25 @@ public class StudyTests
         // Without the plate the girder beside a brace is pushed, and that is checked.
         StudyResult soft = Study.Run(House(), Loose);
         Assert.Contains(soft.Checks.Single(c => c.Member == "G0/1").Checks, c => c.Clause.StartsWith("E3", StringComparison.Ordinal) && c.Demand > 1000);
+    }
+
+    /// <summary>A slack beam swings sideways far below the building. Its frequency says nothing about the building.</summary>
+    [Fact]
+    public void The_building_sways_at_its_own_frequency()
+    {
+        PhysicalModel house = House();
+        PhysicalMember slack = new("Z", "Slack", MemberRole.Beam, new(0, Bay / 2, Height), new(Bay / 2, Bay / 2, Height), Vec3.UnitZ, new RectangleShape(0.15, 0.004), "S355", "Level 1", null, null, []);
+        StudyResult study = Study.Run(house with { Members = [.. house.Members, slack], Read = house.Read + 1 }, Plain);
+        VibrationMode sway = Assert.IsType<VibrationMode>(study.Sway);
+        Assert.True(Math.Max(sway.MassShare.X, sway.MassShare.Y) > 0.5);
+        Assert.False(sway.Shape.IsLocal);
+        Assert.True(study.Vibration[0].Shape.IsLocal);
+        Assert.True(study.Vibration[0].Frequency < 0.5 * sway.Frequency);
+        string text = Summed(study);
+        Assert.Contains(FormattableString.Invariant($"The building sways at {sway.Frequency:0.00} Hz"), text, StringComparison.Ordinal);
+        Assert.Contains(FormattableString.Invariant($"Single members vibrate from {study.Vibration[0].Frequency:0.00} Hz"), text, StringComparison.Ordinal);
+
+        Assert.Contains("No sway of the building as a whole was found", Summed(study with { Sway = null }), StringComparison.Ordinal);
     }
 
     /// <summary>C2.3(b) by hand: a mast under 0.7 of its yield load and a push at its top, bent with 0.8 tau_b of its stiffness.</summary>

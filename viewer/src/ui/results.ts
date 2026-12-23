@@ -109,9 +109,11 @@ export function forces(context: Context): HTMLElement {
         picture.renderer === null && h('p', { class: 'quiet' }, 'The picture is not available in this browser.'));
 }
 
+/** The slowest vibrations are seldom the building's: most are of single slack members, and the name has to say so. */
 export function modeName(mode: Mode, modes: readonly Mode[]): string {
-    const number = modes.filter((m) => m.kind === mode.kind).indexOf(mode) + 1;
-    return `${mode.kind} ${number}`;
+    if (mode.extent === 'Building') return 'Sway of the building';
+    const number = modes.filter((m) => m.kind === mode.kind && m.extent === mode.extent).indexOf(mode) + 1;
+    return `${mode.extent === 'Local' ? 'Vibration of members' : mode.kind} ${number}`;
 }
 
 export function modeText(mode: Mode): string {
@@ -127,7 +129,9 @@ function aboutMode(mode: Mode): string {
     const shares = mode.share?.map((s, i) => (s > 0.005 ? `${percent(s)} along ${'XYZ'[i]}` : '')).filter(Boolean).join(', ');
     // The tallest towers swing once in about ten seconds.
     const slow = mode.value < 0.08 ? ' No building is so soft: what moves here is hardly held.' : '';
-    return `One swing takes ${significant(1 / mode.value)} s.${slow}${shares ? ` Share of the mass that takes part: ${shares}.` : ''}`;
+    const what = mode.extent === 'Local' ? ' Single members swing between joints that hardly move. This is not the building.'
+        : mode.extent === 'Building' ? ' The building as a whole swings, with all of its mass gathered at the joints.' : '';
+    return `One swing takes ${significant(1 / mode.value)} s.${what}${slow}${shares ? ` Share of the mass that takes part: ${shares}.` : ''}`;
 }
 
 /** Range of the magnification: from the true scale to far beyond the automatic one. */

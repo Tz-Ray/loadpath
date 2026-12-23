@@ -115,6 +115,8 @@ export interface Mode {
     kind: 'Vibration' | 'Buckling';
     /** Hertz for a vibration, a load factor for buckling. */
     value: number;
+    /** What a vibration moves: the building as a whole, or single members between nodes that stay. */
+    extent?: 'Building' | 'Local';
     share?: Vec3;
     combination?: string;
     members: number[][];

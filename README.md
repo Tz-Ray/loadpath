@@ -85,6 +85,8 @@ frames that is just as good, and with 40 mm of error it is better in four of sev
 - Floors are taken as rigid in their own plane, and the model then has no force along the beams in them. That part of the check stays
   open, so these beams count as "not fully checked", never as passed; the summary says how many passed all else. `"rigidFloors": false`
   in the project file leaves the floors out, and the beams carry it all.
+- The building's own frequency is worked out with all mass gathered where members meet. It is given only if one of the 12 slowest
+  sideways modes moves at least a tenth of the mass; slack members swing far below it and are listed apart.
 - A joint is pinned or rigid, nothing between.
 - Torsion of I-shapes is judged by an estimate that is on the safe side, 10 % in the published example. It can show that a member
   holds, not that it fails. If joints also hold back warping, they draw more torsion than the analysis finds. Channels and tees under

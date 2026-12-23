@@ -502,7 +502,7 @@ export function frame({ baysX = 4, baysY = 3, storeys = 5, seed = 11, stations =
     const waving = (z) => Math.sin((3 * Math.PI * Math.max(0, z)) / (2 * H));
     const reach = Math.hypot(...middle);
     const modes = [
-        { kind: 'Vibration', value: 1.27, share: [0, 0.79, 0], members: field(([, , z]) => [0, rising(z), 0]) },
+        { kind: 'Vibration', value: 1.27, extent: 'Building', share: [0, 0.79, 0], members: field(([, , z]) => [0, rising(z), 0]) },
         { kind: 'Vibration', value: 1.52, share: [0.81, 0, 0], members: field(([, , z]) => [rising(z), 0, 0]) },
         { kind: 'Vibration', value: 1.98, share: [0.004, 0.006, 0], members: field(([x, y, z]) => [(-(y - middle[1]) / reach) * rising(z), ((x - middle[0]) / reach) * rising(z), 0]) },
         { kind: 'Vibration', value: 4.11, share: [0, 0.12, 0], members: field(([, , z]) => [0, waving(z), 0]) },

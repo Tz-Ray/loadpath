@@ -67,7 +67,9 @@ kg) with Z up. Places are rounded to a tenth of a millimetre, other numbers to s
     }
   ],
   "modes": [                                     // shapes to any scale; largest translation 1
-    { "kind": "Vibration", "value": 1.27, "share": [0.8, 0, 0]?, "members": [[x, y, z, x, y, z, ...], ...] },   // Hz; evenly spaced points
+    // Hz; evenly spaced points. Extent: the sway of the building as a whole, with its mass gathered at the nodes, or a mode of
+    // single members that bow out between nodes that hardly move. Missing if it is neither.
+    { "kind": "Vibration", "value": 1.27, "extent": "Building"?, "share": [0.8, 0, 0]?, "members": [[x, y, z, x, y, z, ...], ...] },
     { "kind": "Buckling", "value": 4.3, "combination": "1.2D + 1.6L", "members": [...] }                          // load factor
   ]
 }

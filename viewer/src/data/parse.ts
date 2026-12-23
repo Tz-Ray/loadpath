@@ -148,7 +148,7 @@ export function parse(text: string): Doc {
         ),
         modes: list(
             record({
-                kind: oneOf('Vibration', 'Buckling'), value: number, share: optional(vec3), combination: optional(string),
+                kind: oneOf('Vibration', 'Buckling'), value: number, extent: optional(oneOf('Building', 'Local')), share: optional(vec3), combination: optional(string),
                 members: list(triples),
             }),
         ),

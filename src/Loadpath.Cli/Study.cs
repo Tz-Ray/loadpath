@@ -28,6 +28,12 @@ internal sealed record StudyResult(
     public bool AllPassed => Unstable.Count == 0 && Building.Members.Count == Building.Read && Verdicts.Values.All(v => v == Verdict.Passed)
         && Advice.Units(Building) is null
         && Building.Findings.Concat(Joined.Findings).Concat(Findings).All(f => f.Severity != Severity.Error);
+
+    /// <summary>
+    /// The slowest way in which the building as a whole swings sideways, or null if no mode that was looked at moves enough of its mass.
+    /// <see cref="Vibration"/> has the slowest of all modes instead, which are mostly those of single slack members.
+    /// </summary>
+    public VibrationMode? Sway { get; init; }
 }
 
 /// <summary>Takes a building from its drawn members to checked ones.</summary>
@@ -55,6 +61,12 @@ internal sealed class Study
 
     /// <summary>Weight of a lattice member of which only the outline is known, in kilograms per metre: a light bar joist.</summary>
     private const double LatticeWeight = 10;
+
+    /// <summary>A mode is one of the building if at least this share of its mass takes part, along X or Y.</summary>
+    public const double RealShare = 0.1;
+
+    /// <summary>How many of the slowest sideways modes are searched for one of the building.</summary>
+    public const int SwayModes = 12;
 
     private readonly PhysicalModel building;
     private readonly Project project;
@@ -118,7 +130,9 @@ internal sealed class Study
         Step($"{checks.Count} members checked");
 
         Combination heaviest = Heaviest(model);
-        IReadOnlyList<VibrationMode> vibration = Try(() => stiff.Vibration(6, new Dictionary<string, double> { ["D"] = 1 }), "vibration");
+        Dictionary<string, double> weight = new() { ["D"] = 1 };
+        IReadOnlyList<VibrationMode> vibration = Try(() => stiff.Vibration(6, weight), "vibration");
+        VibrationMode? sway = Try(() => stiff.Sway(SwayModes, weight), "sway").FirstOrDefault(m => Math.Max(m.MassShare.X, m.MassShare.Y) >= RealShare);
         IReadOnlyList<BucklingMode> buckling = Try(() => stiff.Buckling(heaviest, 3), "buckling");
         Step("vibration and buckling");
 
@@ -127,7 +141,10 @@ internal sealed class Study
         findings.AddRange(loaded.Findings);
         return new(
             project.Title ?? Path.GetFileNameWithoutExtension(building.Source), building, joined, model, loaded.Levels, results, runs, checks, vibration,
-            buckling, heaviest.Name, unstable, notes, findings);
+            buckling, heaviest.Name, unstable, notes, findings)
+        {
+            Sway = sway,
+        };
     }
 
     public static bool IsService(string combination) => combination.StartsWith(ServicePrefix, StringComparison.Ordinal);

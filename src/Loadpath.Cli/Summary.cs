@@ -14,10 +14,24 @@ internal static class Summary
     {
         JointDecision[] ends = [.. s.Joined.Decisions];
         Line($"{s.Title}: {s.Building.Members.Count} members, {ends.Count(d => d.Rule != JointRule.Loose)} of {ends.Length} member ends joined, {ends.Count(d => d.Rule != JointRule.Loose && d.Confidence < 0.5)} of them doubtful");
-        if (s.Vibration.Count > 0)
+        if (s.Buckling.Count > 0)
         {
-            Line($"Slowest vibration {s.Vibration[0].Frequency:0.00} Hz. {(s.Buckling.Count > 0 ? $"Buckles at {s.Buckling[0].Factor.ToString("0.0", CultureInfo.InvariantCulture)} times {s.BucklingUnder}." : "")}");
+            Line($"Buckles at {s.Buckling[0].Factor:0.0} times {s.BucklingUnder}.");
         }
+        if (s.Sway is VibrationMode sway)
+        {
+            bool alongX = sway.MassShare.X >= sway.MassShare.Y;
+            Line($"The building sways at {sway.Frequency:0.00} Hz, with {(alongX ? sway.MassShare.X : sway.MassShare.Y):0 %} of its mass moving along {(alongX ? "X" : "Y")}.");
+        }
+        else
+        {
+            Line($"No sway of the building as a whole was found: none of the {Study.SwayModes} slowest sideways modes moves {Study.RealShare:0 %} of its mass.");
+        }
+        if (s.Vibration.FirstOrDefault(m => m.Shape.IsLocal) is VibrationMode local)
+        {
+            Line($"Single members vibrate from {local.Frequency:0.00} Hz.");
+        }
+
         ILookup<Verdict, string> members = s.Verdicts.ToLookup(v => v.Value, v => v.Key);
         int hidden = Count(Verdict.AxialForceHidden);
         Line($"Members checked: {Count(Verdict.Passed)} passed, {Count(Verdict.Failed)} failed, {hidden + Count(Verdict.Partly)} not fully checked; {Count(Verdict.Unchecked)} not checked at all");

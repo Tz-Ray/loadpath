@@ -10,36 +10,42 @@ internal static class Summary
 {
     private const int Worst = 10;
 
-    private enum Verdict
-    {
-        Passed,
-        Failed,
-        Partly,
-        Not,
-    }
-
-    private static Verdict Of(MemberCheck?[] parts) =>
-        parts.Any(c => c?.Outcome == Outcome.Failed) ? Verdict.Failed
-        : parts.All(c => c is null) ? Verdict.Not
-        : parts.Any(c => c is null || c.Outcome == Outcome.NotChecked) ? Verdict.Partly
-        : Verdict.Passed;
-
     public static void Write(StudyResult s, TextWriter output)
     {
         JointDecision[] ends = [.. s.Joined.Decisions];
         Line($"{s.Title}: {s.Building.Members.Count} members, {ends.Count(d => d.Rule != JointRule.Loose)} of {ends.Length} member ends joined, {ends.Count(d => d.Rule != JointRule.Loose && d.Confidence < 0.5)} of them doubtful");
-        if (s.Vibration.Count > 0)
+        if (s.Buckling.Count > 0)
         {
-            Line($"Slowest vibration {s.Vibration[0].Frequency:0.00} Hz. {(s.Buckling.Count > 0 ? $"Buckles at {s.Buckling[0].Factor.ToString("0.0", CultureInfo.InvariantCulture)} times {s.BucklingUnder}." : "")}");
+            Line($"Buckles at {s.Buckling[0].Factor:0.0} times {s.BucklingUnder}.");
         }
-        // A column is checked storey by storey. It counts once, with the worst that was found.
-        Dictionary<string, MemberCheck> checks = s.Checks.ToDictionary(c => c.Member);
-        ILookup<Verdict, string> members = s.Runs.GroupBy(r => r.Source.Id).ToLookup(g => Of([.. g.Select(r => checks.GetValueOrDefault(r.Id))]), g => g.Key);
-        Line($"Members checked: {Count(Verdict.Passed)} passed, {Count(Verdict.Failed)} failed, {Count(Verdict.Partly)} not fully checked; {Count(Verdict.Not)} not checked at all");
-        int absent = s.Building.Members.Count - members.Sum(g => g.Count());
-        if (absent > 0)
+        if (s.Sway is VibrationMode sway)
         {
-            Line($"{absent} more could not be analysed.");
+            bool alongX = sway.MassShare.X >= sway.MassShare.Y;
+            Line($"The building sways at {sway.Frequency:0.00} Hz, with {(alongX ? sway.MassShare.X : sway.MassShare.Y):0 %} of its mass moving along {(alongX ? "X" : "Y")}.");
+        }
+        else
+        {
+            Line($"No sway of the building as a whole was found: none of the {Study.SwayModes} slowest sideways modes moves {Study.RealShare:0 %} of its mass.");
+        }
+        if (s.Vibration.FirstOrDefault(m => m.Shape.IsLocal) is VibrationMode local)
+        {
+            Line($"Single members vibrate from {local.Frequency:0.00} Hz.");
+        }
+
+        ILookup<Verdict, string> members = s.Verdicts.ToLookup(v => v.Value, v => v.Key);
+        int hidden = Count(Verdict.AxialForceHidden);
+        Line($"Members checked: {Count(Verdict.Passed)} passed, {Count(Verdict.Failed)} failed, {hidden + Count(Verdict.Partly)} not fully checked; {Count(Verdict.Unchecked)} not checked at all");
+        if (hidden > 0)
+        {
+            Line($"{hidden} of those not fully checked passed all but one thing: a rigid floor hides the force along them. \"rigidFloors\": false in the project file shows it.");
+        }
+        if (Count(Verdict.Absent) > 0)
+        {
+            Line($"{Count(Verdict.Absent)} more could not be analysed.");
+        }
+        if (s.Building.Read > s.Building.Members.Count)
+        {
+            Line($"{s.Building.Read - s.Building.Members.Count} more could not be read.");
         }
         Dictionary<string, Run> runs = s.Runs.ToDictionary(r => r.Id);
         MemberCheck[] worst = [.. s.Checks.Where(c => c.Governing is not null).OrderByDescending(c => c.Governing!.Ratio).Take(Worst)];

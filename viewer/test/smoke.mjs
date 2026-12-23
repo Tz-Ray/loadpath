@@ -305,7 +305,7 @@ const TESTS = {
 
     'names in the building file stay text': async () => {
         const bad = `</script><img src="x" onerror="globalThis.owned = 1"><b>&amp;`;
-        const own = new Set(['format', 'role', 'end', 'rule', 'fixity', 'outcome', 'severity', 'kind', 'source', 'joinedTo', 'runnerUp', 'subject', 'combination']);
+        const own = new Set(['format', 'role', 'end', 'rule', 'fixity', 'outcome', 'severity', 'kind', 'extent', 'source', 'joinedTo', 'runnerUp', 'subject', 'combination']);
         const spoil = (value, key) => {
             if (typeof value === 'string') return own.has(key) ? value : `${bad}${value}`;
             if (Array.isArray(value)) return typeof value[0] === 'number' ? value : value.map((v) => spoil(v, key));

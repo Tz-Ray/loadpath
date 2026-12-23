@@ -27,6 +27,8 @@ export interface Check {
     equation?: string;
     combination: string;
     at: number;
+    /** Everything but the force along the member was checked and passed. That force is not in the results. */
+    butForAxialForce?: boolean;
     reason: string;
 }
 
@@ -113,6 +115,8 @@ export interface Mode {
     kind: 'Vibration' | 'Buckling';
     /** Hertz for a vibration, a load factor for buckling. */
     value: number;
+    /** What a vibration moves: the building as a whole, or single members between nodes that stay. */
+    extent?: 'Building' | 'Local';
     share?: Vec3;
     combination?: string;
     members: number[][];

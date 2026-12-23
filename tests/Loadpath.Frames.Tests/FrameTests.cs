@@ -195,6 +195,34 @@ public class FrameTests
         Assert.Equal(0, modes[0].MassShare.X, 1e-9);
     }
 
+    /// <summary>Two masts joined by a slack beam under a heavy load: the beam bounces slowly, but that is not how the structure moves.</summary>
+    [Fact]
+    public void The_sway_of_a_structure_is_told_from_the_vibration_of_a_member()
+    {
+        const double H = 5, L = 10, I = 1e-5, Load = 1000, G = 9.80665;
+        Node a = Node("a", 0, 0, Freedoms.All), b = Node("b", 0, H), c = Node("c", L, H), d = Node("d", L, 0, Freedoms.All);
+        Member beam = Member("beam", b, c, Flat(0.01, 1e-8), Steel) with { StartRelease = Freedoms.RotY, EndRelease = Freedoms.RotY };
+        AnalysisModel model = Structure([a, b, c, d], [Member("left", a, b, Flat(0.01, I), Steel), beam, Member("right", d, c, Flat(0.01, I), Steel)],
+            Case("weight", new LineLoad("beam", new Vec3(0, 0, -Load), new Vec3(0, 0, -Load))));
+        FrameAnalysis analysis = new(model);
+        Dictionary<string, double> weight = new() { ["weight"] = 1 };
+
+        double mass = Load * L / G + Steel.Density * 0.01 * (L + 2 * H / 2); // the load, the beam and the upper halves of the masts
+        double sway = Math.Sqrt(2 * 3 * Steel.E * I / Math.Pow(H, 3) / mass) / (2 * Math.PI);
+        VibrationMode slowest = analysis.Vibration(1, weight)[0], building = analysis.Sway(1, weight)[0];
+        Assert.True(slowest.Frequency < 0.1 * sway);
+        Assert.True(slowest.Shape.IsLocal);
+        Assert.False(building.Shape.IsLocal);
+        Near(sway, building.Frequency, 2e-3);
+        Near(mass / (mass + Steel.Density * 0.01 * H), building.MassShare.X, 1e-6);
+
+        // Half of a member's own mass goes to each end. What is at the foot stays there.
+        AnalysisModel mast = Structure([a, b], [Member("mast", a, b, Flat(0.01, I), Material(200e9, density: 7850))]);
+        VibrationMode own = Assert.Single(new FrameAnalysis(mast).Sway(3));
+        Near(Math.Sqrt(3 * 200e9 * I / Math.Pow(H, 3) / (7850 * 0.01 * H / 2)) / (2 * Math.PI), own.Frequency, 1e-6);
+        Assert.Equal(0.5, own.MassShare.X, 1e-6);
+    }
+
     [Fact]
     public void Released_ends_carry_no_moment_and_offsets_carry_theirs()
     {

@@ -1,4 +1,4 @@
-import type { Physical, Status } from '../data/model.ts';
+import type { Physical, Status, Summary } from '../data/model.ts';
 import { type ColourBy, COLOURINGS, type Colouring, FAILED, UNCHECKED, UTILISATION } from '../scale/colour.ts';
 import { plural, ratio } from '../units.ts';
 import { fill, h, swatch } from './dom.ts';
@@ -20,7 +20,7 @@ export function legend({ state }: Pick<Context, 'state'>, colouring: Colouring, 
     return h('div', { class: 'legend', role: 'group', 'aria-label': colouring.title }, ...rows);
 }
 
-const STATUS_ORDER: Status[] = ['failed', 'passed', 'unchecked', 'exempt'];
+const STATUS_ORDER: Status[] = ['failed', 'partly', 'passed', 'unchecked', 'exempt'];
 
 function swatchOf(p: Physical): HTMLElement {
     if (p.status === 'failed') return swatch(FAILED);
@@ -28,16 +28,22 @@ function swatchOf(p: Physical): HTMLElement {
     return swatch(p.ratio === null ? '#c4c6c4' : (UTILISATION.find((u) => p.ratio! <= u.upTo) ?? UTILISATION[0]).colour);
 }
 
-function headline({ model, state, show }: Context): HTMLElement {
-    const { members, pieces, failed, unchecked, worst } = model.summary;
-    const known = members - unchecked;
-    const errors = model.doc.findings.filter((f) => f.severity === 'Error').length;
-    const words = !members ? 'There is no member to show.'
+/** How it turned out, in a sentence that never says more than was checked. */
+export function outcome({ members, failed, unchecked, partly }: Summary): string {
+    const rest = unchecked ? ` ${plural(unchecked, 'was', 'were')} not checked.` : '';
+    return !members ? 'There is no member to show.'
         : failed ? `${plural(failed, 'member fails', 'members fail')} a check.`
         : unchecked === members ? 'No member was checked.'
-        : unchecked ? `The ${known} members that were checked pass. ${unchecked} were not checked.` : 'Every member passes.';
+        : partly ? `No check fails, but some are open.${rest}`
+        : unchecked ? `The ${members - unchecked} members that were checked pass.${rest}` : 'Every member passes.';
+}
+
+function headline({ model, state, show }: Context): HTMLElement {
+    const { members, pieces, failed, unchecked, partly, worst } = model.summary;
+    const errors = model.doc.findings.filter((f) => f.severity === 'Error').length;
     return h('div', {},
-        h('p', { class: failed ? 'headline bad' : 'headline' }, words),
+        h('p', { class: failed ? 'headline bad' : 'headline' }, outcome(model.summary)),
+        partly > 0 && h('p', {}, `${plural(partly, 'member passes', 'members pass')} all but one check: a rigid floor hides the force along such a member, and its ratio leaves that out. This is not a pass.`),
         // What was left out belongs beside the verdict: a building that passes without half of its members does not pass.
         errors > 0 && h('p', {}, h('button', { type: 'button', class: 'link', click: () => state.tab.set('findings') }, plural(errors, 'error')), ' in the findings. Read them before you trust this.'),
         h('dl', { class: 'facts' },

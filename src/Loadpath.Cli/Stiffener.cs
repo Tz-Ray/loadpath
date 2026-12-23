@@ -56,7 +56,7 @@ internal sealed class Stiffener(ProjectJoints choices, PhysicalModel building)
     /// <returns>The frame with stiffer joints, or null if no joint that may be made rigid would help.</returns>
     public JoinedModel? Stiffen(JoinedModel frame, IEnumerable<Swing> swings, double? least, string problem, List<Finding> findings)
     {
-        ILookup<(string, string), JointDecision> open = frame.Decisions.Where(d => May(d.FixityRule) && IsPinned(frame, d)).ToLookup(d => (d.Member, d.Node));
+        ILookup<(string, string), JointDecision> open = frame.Decisions.Where(d => May(d.FixityRule) && d.Fixity == Fixity.Pinned).ToLookup(d => (d.Member, d.Node));
         if (open.Count == 0)
         {
             return null;
@@ -87,9 +87,6 @@ internal sealed class Stiffener(ProjectJoints choices, PhysicalModel building)
         FixityRule.BeamToBeam => choices.BeamToBeam,
         _ => JointChoice.Pinned,
     } == JointChoice.Auto;
-
-    private static bool IsPinned(JoinedModel frame, JointDecision d) =>
-        d.FixityRule == FixityRule.Base && d.Rule == JointRule.Ground ? !IsFixed(frame, d.Node) : d.Fixity == Fixity.Pinned;
 
     /// <summary>The joints that let a part go. Parts that move independently of each other are looked at one by one.</summary>
     private static List<Hinge> Hinges(JoinedModel frame, Swing swing, ILookup<(string, string), JointDecision> open, double? least)
@@ -147,8 +144,6 @@ internal sealed class Stiffener(ProjectJoints choices, PhysicalModel building)
         }
     }
 
-    private static bool IsFixed(JoinedModel frame, string node) => frame.Nodes.First(n => n.Id == node).Fixed == Freedoms.All;
-
     private static JoinedModel Apply(JoinedModel frame, HashSet<JointDecision> ends)
     {
         // The base of a column that stands on a beam is a joint like any other. Only the ground can hold a node.
@@ -167,7 +162,8 @@ internal sealed class Stiffener(ProjectJoints choices, PhysicalModel building)
             ],
             Decisions =
             [
-                .. frame.Decisions.Select(d => ends.Contains(d)
+                // Columns that share a base are held together.
+                .. frame.Decisions.Select(d => ends.Contains(d) || (d.Rule == JointRule.Ground && d.FixityRule == FixityRule.Base && bases.Contains(d.Node))
                     ? d with { Fixity = Fixity.Rigid, Explanation = d.Explanation + (d.FixityRule == FixityRule.Base ? " The base is taken as rigid" : " The joint is taken as rigid") + ", because the frame would be loose otherwise." }
                     : d),
             ],

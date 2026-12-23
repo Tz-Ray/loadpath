@@ -33,7 +33,7 @@ public static class Joiner
         }
 
         List<SeparateStructure> structures = Hang(nodes, members, decisions);
-        HoldSingleBases(nodes, structures);
+        HoldSingleBases(nodes, structures, bodies, fixities, decisions);
         findings.AddRange(Findings.Of(bodies, contacts, ground, map, decisions, structures));
         return new(
             nodes, members, decisions, structures,
@@ -99,13 +99,22 @@ public static class Joiner
     }
 
     /// <summary>A structure on one base would fall over if that base were pinned.</summary>
-    private static void HoldSingleBases(List<Node> nodes, List<SeparateStructure> structures)
+    private static void HoldSingleBases(
+        List<Node> nodes, List<SeparateStructure> structures, List<Body> bodies, Fixities fixities, List<JointDecision> decisions)
     {
         HashSet<string> alone = [.. structures.Where(s => s.Bases == 1).SelectMany(s => s.Nodes)];
         for (int i = 0; i < nodes.Count; i++)
         {
             if (nodes[i].Fixed != Freedoms.None && alone.Contains(nodes[i].Id))
                 nodes[i] = nodes[i] with { Fixed = Freedoms.All };
+        }
+
+        for (int i = 0; i < decisions.Count; i++)
+        {
+            JointDecision d = decisions[i];
+            if (d.Rule == JointRule.Ground && d.Fixity == Fixity.Pinned && alone.Contains(d.Node)
+                && fixities.Of(bodies[i / 2], i % 2).Fixity == Fixity.Rigid)
+                decisions[i] = d with { Fixity = Fixity.Rigid, FixityRule = FixityRule.OnlySupport };
         }
     }
 

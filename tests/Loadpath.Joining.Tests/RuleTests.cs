@@ -364,6 +364,22 @@ public class RuleTests
     }
 
     [Fact]
+    public void A_pinned_base_is_reported_as_pinned()
+    {
+        PhysicalModel portal = Make.Model(LeftColumn, RightColumn, Girder);
+
+        JointDecision pinned = Of(Joiner.Join(portal, Make.Options), "C1", MemberEnd.Start);
+        Assert.Equal((JointRule.Ground, Fixity.Pinned, FixityRule.Base), (pinned.Rule, pinned.Fixity, pinned.FixityRule));
+
+        JointDecision held = Of(Joiner.Join(portal, Make.Options with { ColumnBase = Fixity.Rigid }), "C1", MemberEnd.Start);
+        Assert.Equal((Fixity.Rigid, FixityRule.Base), (held.Fixity, held.FixityRule));
+
+        // On a single base the structure would fall over, so that one is held whatever the option says.
+        JointDecision single = Of(Make.Join(LeftColumn, Girder), "C1", MemberEnd.Start);
+        Assert.Equal((Fixity.Rigid, FixityRule.OnlySupport), (single.Fixity, single.FixityRule));
+    }
+
+    [Fact]
     public void Joints_can_be_made_rigid()
     {
         PhysicalMember secondary = Make.Beam("S", new(2, 0.01, 3.85), new(2, 5, 3.85)),

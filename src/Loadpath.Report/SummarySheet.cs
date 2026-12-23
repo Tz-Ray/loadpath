@@ -73,6 +73,12 @@ internal sealed class SummarySheet(
             MembersSheet.Name);
         AddCount(Words.Failed, "", Look.Failed);
         AddCount(Words.NotChecked, "Something needed was not checked. This is not a pass; the Members sheet says what is missing.", Look.Open);
+        int hidden = members.All.Count(check => check?.PassedButForAxialForce == true);
+        if (hidden > 0)
+        {
+            AddFact("- for the axial force only", null, hidden, "Of those not checked, these passed all else. A rigid floor hides the force along them.");
+        }
+
         AddCount(Words.Passed, "", null);
         if (members.All.Any(check => check?.Governing is not null))
         {

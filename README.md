@@ -27,6 +27,15 @@ dotnet run -c Release --project src/Loadpath.Cli -- \
 `init` writes a [project file](docs/project-file.md) for what a building file does not say: loads, grades of steel, stiff joints.
 `joints` prints what every member end was joined to, as a table.
 
+For use in scripts, `check` ends with one of these numbers:
+
+| | |
+|---|---|
+| 0 | Every member in the file was read, checked and passed, under all combinations of loads. |
+| 1 | Anything else came out. That includes members that are not checked because they are of concrete or timber, are lattice joists, are drawn twice, are joined to nothing, or lie in a rigid floor (see [Limits](#limits)). |
+| 2 | The building could not be analysed, or something in the command is wrong. The message says what. |
+| 3 | Loadpath itself made a mistake. Please report it. |
+
 ## What it does with a real building
 
 The picture shows the clinic from buildingSMART's sample files, drawn in Revit by others. The file has shapes, but no loads, no
@@ -73,6 +82,11 @@ frames that is just as good, and with 40 mm of error it is better in four of sev
 - Steel members only. Concrete and timber carry load but are not checked. Connections, base plates, foundations, fire, fatigue and
   earthquake detailing are not looked at.
 - Walls, slabs and footings are not read. Floors are found from the beams around them.
+- Floors are taken as rigid in their own plane, and the model then has no force along the beams in them. That part of the check stays
+  open, so these beams count as "not fully checked", never as passed; the summary says how many passed all else. `"rigidFloors": false`
+  in the project file leaves the floors out, and the beams carry it all.
+- The building's own frequency is worked out with all mass gathered where members meet. It is given only if one of the 12 slowest
+  sideways modes moves at least a tenth of the mass; slack members swing far below it and are listed apart.
 - A joint is pinned or rigid, nothing between.
 - Torsion of I-shapes is judged by an estimate that is on the safe side, 10 % in the published example. It can show that a member
   holds, not that it fails. If joints also hold back warping, they draw more torsion than the analysis finds. Channels and tees under

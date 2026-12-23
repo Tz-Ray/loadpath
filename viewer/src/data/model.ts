@@ -3,13 +3,16 @@
 import { add, along, type Box, boxOf, clamp, dot, group, length, median, scale, sub, type Vec3 } from '../math.ts';
 import type { Check, Decision, Doc, End, Member } from './types.ts';
 
-/** `failed` wins over everything; `unchecked` also stands for a member with no check at all. */
-export type Status = 'failed' | 'unchecked' | 'exempt' | 'passed';
+/**
+ * `failed` wins over everything; `unchecked` also stands for a member with no check at all. `partly` passed all that was checked, but a
+ * rigid floor hides the force along it.
+ */
+export type Status = 'failed' | 'unchecked' | 'partly' | 'exempt' | 'passed';
 
 export function statusOf(check: Check | undefined): Status {
     if (!check) return 'unchecked';
     if (check.outcome === 'Failed' || (check.ratio ?? 0) > 1) return 'failed';
-    if (check.outcome === 'NotChecked') return 'unchecked';
+    if (check.outcome === 'NotChecked') return check.butForAxialForce && check.ratio !== undefined ? 'partly' : 'unchecked';
     return check.outcome === 'NotRequired' ? 'exempt' : 'passed';
 }
 
@@ -79,6 +82,7 @@ export interface Summary {
     pieces: number;
     failed: number;
     unchecked: number;
+    partly: number;
     worst: Physical | null;
 }
 
@@ -226,7 +230,7 @@ export class Model {
     }
 
     private verdict(pieces: number[]): Pick<Physical, 'status' | 'ratio' | 'governing'> {
-        const order: Status[] = ['failed', 'unchecked', 'passed', 'exempt'];
+        const order: Status[] = ['failed', 'unchecked', 'partly', 'passed', 'exempt'];
         const checks = pieces.map((i) => this.piece(i).check);
         const statuses = checks.map(statusOf);
         const status = order.find((s) => statuses.includes(s))!;
@@ -292,6 +296,6 @@ export class Model {
         const of = (status: Status): number => this.physicals.filter((p) => p.status === status).length;
         let worst: Physical | null = null;
         for (const p of this.physicals) if (p.ratio !== null && p.ratio > (worst?.ratio ?? -1)) worst = p;
-        return { members: this.physicals.length, pieces: this.doc.members.length, failed: of('failed'), unchecked: of('unchecked'), worst };
+        return { members: this.physicals.length, pieces: this.doc.members.length, failed: of('failed'), unchecked: of('unchecked'), partly: of('partly'), worst };
     }
 }

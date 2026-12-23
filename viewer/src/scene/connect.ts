@@ -260,7 +260,7 @@ export function connect(model: Model, state: State, picture: Picture): Connected
                 return result() ? `${name}: ${FORCE_NAMES[state.force()].name}, at most ${show(diagrams()!.largest, FORCE_NAMES[state.force()].quantity)}.` : 'No results were given.';
             case 'deflection': {
                 const m = mode();
-                if (m) return `${m.kind === 'Vibration' ? `Vibration at ${significant(m.value)} Hz` : `Buckling at ${significant(m.value)} times the loads`}. The size is not to scale.`;
+                if (m) return `${m.kind === 'Vibration' ? `${{ Building: 'The building sways', Local: 'Members vibrate' }[m.extent!] ?? 'Vibration'} at ${significant(m.value)} Hz` : `Buckling at ${significant(m.value)} times the loads`}. The size is not to scale.`;
                 if (!result()) return 'No results were given.';
                 const factor = state.magnification() ?? automatic();
                 return `${name}: largest movement ${show(largest(), 'movement')}, drawn ${factor === 1 ? 'at true scale' : `${times(factor)} times larger`}.`;

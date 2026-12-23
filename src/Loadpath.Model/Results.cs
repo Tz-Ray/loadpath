@@ -24,7 +24,12 @@ public sealed record AnalysisResult(
 
 /// <summary>How the structure moves in a mode, to any scale.</summary>
 /// <param name="Members">Points along each member, evenly spaced from start to end.</param>
-public sealed record ModeShape(IReadOnlyDictionary<string, Movement> Nodes, IReadOnlyDictionary<string, IReadOnlyList<Vec3>> Members);
+public sealed record ModeShape(IReadOnlyDictionary<string, Movement> Nodes, IReadOnlyDictionary<string, IReadOnlyList<Vec3>> Members)
+{
+    /// <summary>Whether members bow out between nodes that move less than half as much, so that the structure as a whole stays put.</summary>
+    public bool IsLocal => Nodes.Values.Select(n => n.Translation.Length).DefaultIfEmpty(0).Max()
+        < 0.5 * Members.Values.SelectMany(m => m).Select(v => v.Length).DefaultIfEmpty(0).Max();
+}
 
 /// <param name="Factor">The loads times this make the structure buckle, if it stays elastic.</param>
 public sealed record BucklingMode(double Factor, ModeShape Shape);

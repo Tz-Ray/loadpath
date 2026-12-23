@@ -18,7 +18,7 @@ defaults and the materials it found, to be edited.
     "seismicExponent": 1,           // ... in proportion to weight × height to this power
     "notional": 0.002,              // share of the gravity load that acts sideways, with the wind or earthquake if there is one: columns out of plumb
     "span": "auto",                 // "oneWay": floors span the shorter way; "twoWay": they rest on the nearest beam; "auto": see below
-    "rigidFloors": true,            // floors do not change shape in their own plane
+    "rigidFloors": true,            // floors do not change shape in their own plane; see below
     "openings": [[12.5, 3.0, 4.2]]  // a point in each bay without a floor, such as stairs, or beside beams that carry none
   },
   "joints": {
@@ -70,10 +70,18 @@ enclose no bay, the wall goes on across gaps of up to 12 m. Friction, uplift and
 **Columns out of plumb.** AISC 360-16 lets notional loads be left out beside wind and earthquake where second-order effects are
 small (C2.2b(4)). The program always adds them, in the direction of the wind or the earthquake. That is allowed and on the safe side.
 
+**Rigid floors.** A floor that keeps its shape takes up the forces along the beams in it, so the analysis finds none there. Whatever
+goes through these beams in truth, such as wind on its way to a brace, is not known, and the check of each is left open at that
+point: it is "not fully checked", and the building is not counted as passed. With `false` the floors carry nothing sideways, the
+beams take it all, and they are checked for it.
+
 **Joints.** With "auto", all joints start out pinned. If a part of the frame can then move freely, or would buckle under its loads,
 the program looks at how it moves and makes rigid the joints that turn most. Each time it says how many, where and why. Where
 even that is not enough, it adds an imaginary prop, tells you the force in it, and counts the building as not passed.
 "pinned" and "rigid" are never changed.
 
-**Grades.** Common names such as `A992`, `S355` or `345 MPa` are recognised. A member whose grade nobody states is taken as
-S235, the weakest common one, with a warning. Members of concrete and timber carry load, but are not checked.
+**Grades.** Common names such as `A992`, `S355` or `345 MPa` are recognised. For standards with several grades the name has to say
+which: `A572 Gr. 50`, `A913 Grade 65`, `A500 Grade B`, `A53 Grade B`. For A500 it also matters whether a tube is round. Where the name
+leaves room, as `A572` alone does, the weakest grade that fits is taken, with a warning; a name that says nothing is taken as S235, the
+weakest common grade. `init` leaves `fyMPa` out for these, and says so. Members of concrete and timber carry load, but are not
+checked, so a building with some of them is never counted as passed.

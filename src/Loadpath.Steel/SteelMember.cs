@@ -75,6 +75,12 @@ public sealed record SteelMember(string Id, Section Section, Material Material, 
     public double? EffectiveNetArea { get; init; }
 
     /// <summary>
+    /// Why the demands lack the axial force, or a part of it, such as a floor that takes it out of the analysis; null if they have it.
+    /// What they do have is checked, but the axial force then counts as not checked.
+    /// </summary>
+    public string? AxialForceUnknown { get; init; }
+
+    /// <summary>
     /// Empty if no limit applies, as for most columns. Null if nobody decided, in which case the check counts as not made.
     /// </summary>
     public IReadOnlyList<DeflectionLimit>? DeflectionLimits { get; init; }

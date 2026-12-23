@@ -11,7 +11,7 @@ namespace Loadpath.Frames;
 /// falls with the fourth power of the number of pieces. Lateral-torsional and torsional buckling of members and the
 /// stiffness of joints are not part of the analysis.
 /// </remarks>
-public sealed class FrameAnalysis
+public sealed partial class FrameAnalysis
 {
     /// <summary>Pivots smaller than this, relative to the original diagonal, mean that something is loose.</summary>
     private const double Loose = 1e-12;
@@ -129,7 +129,7 @@ public sealed class FrameAnalysis
         (double, LoadVector)[] parts = Parts(combination);
         double[] tension = Tension(Solve(factors, Sum(parts)), parts, null);
         SparseSymmetric geometric = Geometric(tension, -1);
-        EigenPair[] pairs = EigenSolver.Smallest(factors, geometric, count, v => Below(geometric, v));
+        EigenPair[] pairs = Smallest(geometric, count);
         return [.. pairs.Select(p => new BucklingMode(p.Value, Shape(p.Vector)))];
     }
 
@@ -139,14 +139,34 @@ public sealed class FrameAnalysis
     /// </param>
     /// <param name="directions">Directions in which those weights resist being moved.</param>
     public IReadOnlyList<VibrationMode> Vibration(
-        int count, IReadOnlyDictionary<string, double>? massFrom = null, Freedoms directions = Freedoms.Translations)
+        int count, IReadOnlyDictionary<string, double>? massFrom = null, Freedoms directions = Freedoms.Translations) =>
+        Vibration(count, massFrom, directions, atNodes: false);
+
+    /// <summary>
+    /// The slowest ways in which the structure as a whole swings sideways. All mass is gathered at the nodes, half of each member at
+    /// either end, and resists only sideways movement. Members then bend along with their nodes but do not vibrate by themselves,
+    /// which would otherwise hide the structure behind hundreds of slack beams.
+    /// </summary>
+    /// <param name="massFrom">As for <see cref="Vibration(int, IReadOnlyDictionary{string, double}?, Freedoms)"/>.</param>
+    public IReadOnlyList<VibrationMode> Sway(int count, IReadOnlyDictionary<string, double>? massFrom = null) =>
+        Vibration(count, massFrom, Freedoms.X | Freedoms.Y, atNodes: true);
+
+    private IReadOnlyList<VibrationMode> Vibration(int count, IReadOnlyDictionary<string, double>? massFrom, Freedoms directions, bool atNodes)
     {
         List<(int I, int J, double Value)> coupled = [];
         foreach ((string name, double factor) in massFrom ?? new Dictionary<string, double>())
         {
             AddWeights(mesh.Model.Cases.FirstOrDefault(c => c.Name == name) ?? throw Mesh.Bad($"there is no load case called {name}"), factor);
         }
-        Dictionary<Element, double[]> own = mesh.Members.ToDictionary(m => m.Element, m => m.Element.Mass());
+        if (atNodes)
+        {
+            foreach (MeshMember m in mesh.Members)
+            {
+                Share(m, m.Element.Material.Density * m.Element.Section.Area * m.Length, 0.5);
+            }
+        }
+        double[] none = new double[Element.Size * Element.Size];
+        Dictionary<Element, double[]> own = mesh.Members.ToDictionary(m => m.Element, m => atNodes ? none : m.Element.Mass());
         SparseSymmetric mass = mesh.Assemble(p => (1, own[p.Owner.Element]), sum =>
         {
             foreach ((int i, int j, double value) in coupled.Where(c => c.I < mesh.Free && c.J < mesh.Free))
@@ -154,16 +174,16 @@ public sealed class FrameAnalysis
                 sum.Add(i, j, value);
             }
         });
-        EigenPair[] pairs = EigenSolver.Smallest(factors, mass, count, v => Below(mass, v));
+        EigenPair[] pairs = Smallest(mass, count);
 
         // What it takes to push the whole structure, supports included, along X, Y and Z.
         double[][] rigid = [.. new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ }.Select(Rigid)];
         double[][] pushed = [.. rigid.Select(Push)];
         double[] total = [.. rigid.Zip(pushed, Dot)];
         return [.. pairs.Select(p => new VibrationMode(
-            Math.Sqrt(p.Value) / (2 * Math.PI), new Vec3(Share(p.Vector, 0), Share(p.Vector, 1), Share(p.Vector, 2)), Shape(p.Vector)))];
+            Math.Sqrt(p.Value) / (2 * Math.PI), new Vec3(Moved(p.Vector, 0), Moved(p.Vector, 1), Moved(p.Vector, 2)), Shape(p.Vector)))];
 
-        double Share(double[] shape, int d) => total[d] > 0 ? Math.Pow(Dot(shape, pushed[d]), 2) / total[d] : 0;
+        double Moved(double[] shape, int d) => total[d] > 0 ? Math.Pow(Dot(shape, pushed[d]), 2) / total[d] : 0;
 
         double[] Push(double[] r)
         {
@@ -194,12 +214,13 @@ public sealed class FrameAnalysis
             // Not the members' own weight, which is in their mass already.
             foreach ((Piece piece, ElementLoad on) in new LoadVector(mesh, load with { SelfWeight = 0 }).OnPieces)
             {
-                double length = piece.Owner.Element.Length;
+                double length = atNodes ? piece.Owner.Length : piece.Owner.Element.Length;
+                double before = atNodes ? piece.From : 0;
                 double atStart = 0;
                 double atEnd = 0;
                 foreach ((double at, Vec3 force, _) in on.Points)
                 {
-                    Lever(piece.Owner.ToGlobal(force).Z, at);
+                    Lever(piece.Owner.ToGlobal(force).Z, before + at);
                 }
                 foreach ((double from, double to, Vec3 a, Vec3 b) in on.Lines)
                 {
@@ -208,11 +229,19 @@ public sealed class FrameAnalysis
                     double sum = (qa + qb) / 2 * (to - from);
                     if (sum != 0)
                     {
-                        Lever(sum, from + (to - from) * (qa + 2 * qb) / (3 * (qa + qb)));
+                        Lever(sum, before + from + (to - from) * (qa + 2 * qb) / (3 * (qa + qb)));
                     }
                 }
-                AddMass(d => EndTerms(piece, 0, d), -factor * atStart / LoadVector.Gravity);
-                AddMass(d => EndTerms(piece, 6, d), -factor * atEnd / LoadVector.Gravity);
+                double weight = -(atStart + atEnd);
+                if (atNodes && weight != 0)
+                {
+                    Share(piece.Owner, factor * weight / LoadVector.Gravity, atEnd / (atStart + atEnd));
+                }
+                else if (!atNodes)
+                {
+                    AddMass(d => EndTerms(piece, 0, d), -factor * atStart / LoadVector.Gravity);
+                    AddMass(d => EndTerms(piece, 6, d), -factor * atEnd / LoadVector.Gravity);
+                }
 
                 void Lever(double weight, double at)
                 {
@@ -220,6 +249,13 @@ public sealed class FrameAnalysis
                     atStart += weight * (1 - at / length);
                 }
             }
+        }
+
+        // The part of a mass that goes to the node at a member's end, and the rest to the one at its start.
+        void Share(MeshMember m, double value, double toEnd)
+        {
+            AddMass(d => mesh.Terms(mesh.NodeIndex(m.Member.Start), d), value * (1 - toEnd));
+            AddMass(d => mesh.Terms(mesh.NodeIndex(m.Member.End), d), value * toEnd);
         }
 
         void AddMass(Func<int, (int Unknown, double Factor)[]> terms, double value)
@@ -400,16 +436,29 @@ public sealed class FrameAnalysis
     private int Below(SparseSymmetric a, double value)
     {
         // Right on an eigenvalue the matrix is singular. A hair further it is not.
-        for (int i = 0; ; i++)
+        for (int i = 0; i < 6; i++)
         {
             try
             {
                 return Factorization.Of(stiffness.Plus(-value, a), factors.Symbolic).NegativeCount;
             }
-            catch (SingularMatrixException) when (i < 5)
+            catch (SingularMatrixException)
             {
                 value *= 1 + 1e-9;
             }
+        }
+        throw new FrameException(FrameProblem.NotConverged, "the modes lie too close together to be counted");
+    }
+
+    private EigenPair[] Smallest(SparseSymmetric a, int count)
+    {
+        try
+        {
+            return EigenSolver.Smallest(factors, a, count, v => Below(a, v));
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new FrameException(FrameProblem.NotConverged, e.Message);
         }
     }
 

@@ -254,6 +254,63 @@ public class MemberCheckTests
         Assert.Equal((false, true), (Remarked("D1", 299, 1000), Remarked("D1", 301, 1000)));
     }
 
+    /// <summary>Where a member is analysed in pieces, one can end a rounding error beyond the start of the next.</summary>
+    [Fact]
+    public void Stations_may_step_back_by_a_rounding_error()
+    {
+        InnerForces forces = new(0, 0, 0, 0, 30e3, 0);
+        double[] places = [0, 1, 1 - 2.2e-16, Length];
+        Demand stepping = new("stepping", [.. places.Select(at => new Station(at, forces, default))]);
+        Demand even = new("even", [.. new[] { 0, 1, Length }.Select(at => new Station(at, forces, default))]);
+        Assert.Equal(Lrfd(Beam, even).Governing!.Ratio, Lrfd(Beam, stepping).Governing!.Ratio);
+
+        Demand mixedUp = new("mixed up", [.. new[] { 0, 2, 1, Length }.Select(at => new Station(at, forces, default))]);
+        Assert.Throws<ArgumentException>(() => Lrfd(Beam, mixedUp));
+    }
+
+    [Fact]
+    public void A_force_nobody_knows_is_not_a_force_of_zero()
+    {
+        SteelMember hidden = Beam with { AxialForceUnknown = "the floor hides it" };
+        MemberCheck result = SteelChecks.Check(hidden, DesignMethod.Lrfd, [EvenLoad(30e3)], [EvenLoad(20e3, 0.010)]);
+        Assert.Equal((Outcome.NotChecked, true), (result.Outcome, result.PassedButForAxialForce));
+        Assert.Equal("the floor hides it", result.Named("Axial force").Reason);
+        Assert.DoesNotContain(result.Checks, c => c.Reason.Contains("no combination", StringComparison.Ordinal) && c.Clause is "D2" or "E" or "H1");
+
+        // A part of the force that is known is still checked, and a failure stays one.
+        Demand pushed = EvenLoad(30e3);
+        pushed = pushed with { Stations = [.. pushed.Stations.Select(s => s with { Forces = s.Forces with { N = -100e3 } })] };
+        MemberCheck partly = SteelChecks.Check(hidden, DesignMethod.Lrfd, [pushed], [EvenLoad(20e3, 0.010)]);
+        Assert.Contains(partly.Checks, c => c.Clause == "E3" && c.Ratio > 0);
+        Assert.Equal((Outcome.NotChecked, true), (partly.Outcome, partly.PassedButForAxialForce));
+        MemberCheck failed = SteelChecks.Check(hidden, DesignMethod.Lrfd, [EvenLoad(300e3)], [EvenLoad(20e3, 0.010)]);
+        Assert.Equal((Outcome.Failed, false), (failed.Outcome, failed.PassedButForAxialForce));
+
+        // Anything else that is missing is another matter.
+        Assert.False(SteelChecks.Check(hidden with { DeflectionLimits = null }, DesignMethod.Lrfd, [EvenLoad(30e3)]).PassedButForAxialForce);
+        Assert.False(SteelChecks.Check(Beam, DesignMethod.Lrfd, [EvenLoad(30e3)], [EvenLoad(20e3, 0.010)]).PassedButForAxialForce);
+    }
+
+    /// <summary>Pns of C2.3: all of the section, or its effective area where plates are slender.</summary>
+    [Fact]
+    public void The_cross_section_carries_its_yield_load_unless_plates_buckle()
+    {
+        Section stocky = Sections.Of("s", Samples.Shapes["tube, compact"]);
+        Near(355e6 * stocky.Area, SteelChecks.CrossSectionStrength(stocky, Samples.S355), 1e-6);
+
+        // E7 by hand for a square tube with walls of 4 mm, taken at the full yield stress.
+        BoxShape thin = new(0.200, 0.200, 0.004, 0.006);
+        Section slender = Sections.Of("s", thin);
+        double flat = 0.200 - 2 * 0.006, root = Math.Sqrt(200e9 / 355e6), c2 = (1 - Math.Sqrt(1 - 4 * 0.20)) / (2 * 0.20);
+        double local = Math.Sqrt(Math.Pow(c2 * 1.40 * root / (flat / 0.004), 2));
+        double area = slender.Area - 4 * 0.004 * flat * (1 - (1 - 0.20 * local) * local);
+        Near(355e6 * area, SteelChecks.CrossSectionStrength(slender, Samples.S355), 1e-6);
+
+        // Angles are not covered by the checks. What they carry at yield is known all the same.
+        Section angle = Sections.Of("s", new AngleShape(0.1, 0.1, 0.01, 0.012));
+        Assert.Equal(355e6 * angle.Area, SteelChecks.CrossSectionStrength(angle, Samples.S355));
+    }
+
     [Fact]
     public void Input_that_makes_no_sense_is_refused()
     {

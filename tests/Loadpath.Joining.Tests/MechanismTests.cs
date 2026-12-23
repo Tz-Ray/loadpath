@@ -33,6 +33,30 @@ public class MechanismTests
         Assert.True(tried > 0);
     }
 
+    /// <summary>What is said about each end that stands on the ground has to be what the model does there.</summary>
+    [Theory]
+    [MemberData(nameof(Families))]
+    public void Ends_on_the_ground_are_reported_as_they_are_modelled(string family)
+    {
+        foreach (Fixity bases in new[] { Fixity.Pinned, Fixity.Rigid })
+        {
+            for (int seed = 1; seed <= 5; seed++)
+            {
+                Drawing drawing = Buildings.Draw(Buildings.Families.Single(f => f.Name == family).Draw, seed, sloppiness: 0.002);
+                JoinedModel joined = Joiner.Join(drawing.Model, Make.Options with { ColumnBase = bases });
+                Dictionary<string, Freedoms> held = joined.Nodes.ToDictionary(n => n.Id, n => n.Fixed);
+                Assert.All(joined.Decisions.Where(d => d.Rule == JointRule.Ground), d =>
+                {
+                    // The first or the last piece of the member is the one that ends here.
+                    Member[] pieces = [.. joined.Members.Where(m => m.Source == d.Member)];
+                    Freedoms released = d.End == MemberEnd.Start ? pieces[0].StartRelease : pieces[^1].EndRelease;
+                    bool rigid = held[d.Node] == Freedoms.All && released == Freedoms.None;
+                    Assert.Equal(rigid ? Fixity.Rigid : Fixity.Pinned, d.Fixity);
+                });
+            }
+        }
+    }
+
     [Fact]
     public void The_check_itself_finds_a_mechanism()
     {

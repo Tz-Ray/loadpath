@@ -32,6 +32,17 @@ internal sealed class Fixities
     public (Fixity Fixity, FixityRule Rule) Of(Body body, int end) =>
         chosen.GetValueOrDefault((body.Index, end), (Fixity.Pinned, FixityRule.Free));
 
+    /// <summary>
+    /// How an end that stands on the ground is held in the end: a column is rigid to its node, but a pinned base lets both turn.
+    /// </summary>
+    public (Fixity Fixity, FixityRule Rule) OnGround(Body body, int end)
+    {
+        (Fixity toNode, FixityRule rule) = Of(body, end);
+        if (toNode == Fixity.Pinned || Support(map.AtEnd(body, end)!) == Freedoms.All)
+            return (toNode, rule);
+        return (Fixity.Pinned, body.Role == MemberRole.Brace ? FixityRule.Brace : FixityRule.Base);
+    }
+
     public Freedoms Release(Body body, int end) =>
         map.AtEnd(body, end) is not null && Of(body, end).Fixity == Fixity.Pinned ? Freedoms.RotY | Freedoms.RotZ : Freedoms.None;
 

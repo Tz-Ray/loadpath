@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Loadpath.Ifc;
 using Loadpath.Joining;
@@ -15,8 +16,11 @@ internal static class Program
     /// <summary>It ran, but something failed, could not be checked or had to be left out.</summary>
     private const int NotProven = 1;
 
-    /// <summary>It could not run.</summary>
+    /// <summary>It could not run, because of what it was given.</summary>
     private const int CouldNotRun = 2;
+
+    /// <summary>It stopped because of a mistake in the program.</summary>
+    private const int Broken = 3;
 
     private const string Help = """
         loadpath reads the frame of a building from an IFC file, works out how its members are joined, and checks them.
@@ -30,7 +34,10 @@ internal static class Program
           loadpath check  building.ifc [--project project.json] [--report report.xlsx] [--viewer building.html]
               Loads the frame, analyses it and checks every steel member against AISC 360-16.
 
-        Exit status: 0 if every member passed, 1 if some failed or could not be checked, 2 if nothing could be done.
+        Exit status of check: 0 if every member in the file was read, checked and passed; 1 if anything else came out, which
+        includes members that are not of steel, are drawn twice, are joined to nothing, or lie in a rigid floor that hides a
+        part of their forces; 2 if the building could not be analysed or something in the command is wrong; 3 if loadpath
+        itself made a mistake. joints ends with 0 if every member end was joined to something, otherwise with 1.
         """;
 
     public static string Name { get; } = $"loadpath {typeof(Program).Assembly.GetName().Version!.ToString(3)}";
@@ -38,15 +45,37 @@ internal static class Program
     public static int Main(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        return Guard(() => Execute(args, Console.Out, Console.Error), Console.Error);
+    }
+
+    /// <summary>Turns whatever goes wrong into a message and an exit status.</summary>
+    internal static int Guard(Func<int> work, TextWriter errors)
+    {
         try
         {
-            return Execute(args, Console.Out, Console.Error);
+            return work();
         }
         catch (UserException e)
         {
-            Console.Error.WriteLine($"loadpath: {e.Message}");
+            errors.WriteLine($"loadpath: {e.Message}");
             return CouldNotRun;
         }
+        catch (Exception e)
+        {
+            // Nobody foresaw this. The person at the keyboard has to know that it is not their building, and whoever mends it where it was.
+            Exception cause = e is AggregateException several ? several.Flatten().InnerExceptions[0] : e;
+            errors.WriteLine("loadpath: stopped by a mistake in the program. Do not rely on anything it wrote in this run.");
+            errors.WriteLine("Please report it with these lines, and with the building file if you may share it:");
+            errors.WriteLine($"  {Name}, {cause.GetType().Name}: {cause.Message.ReplaceLineEndings(" ")}");
+            foreach (string place in new StackTrace(cause, fNeedFileInfo: false).GetFrames().Select(Place).OfType<string>().Take(8))
+            {
+                errors.WriteLine($"  at {place}");
+            }
+            return Broken;
+        }
+
+        static string? Place(StackFrame frame) =>
+            frame.GetMethod() is { DeclaringType.FullName: string type } method && type.StartsWith("Loadpath.", StringComparison.Ordinal) ? $"{type}.{method.Name}" : null;
     }
 
     internal static int Execute(string[] args, TextWriter output, TextWriter progress)
@@ -75,10 +104,17 @@ internal static class Program
             {
                 throw new UserException($"{projectFile} exists already and is not overwritten");
             }
-            Write(projectFile, s => s.Write(Encoding.UTF8.GetBytes(Draft(Read(file, progress)).Write())));
+            OutputFile.Check([file], [projectFile]);
+            Project draft = Draft(Read(file, progress));
+            OutputFile.Write(projectFile, s => s.Write(Encoding.UTF8.GetBytes(draft.Write())));
             output.WriteLine($"Wrote {projectFile}. Check the loads and materials in it.");
+            foreach (ProjectMaterial unknown in draft.Materials.Where(m => m.Kind == MaterialKind.Steel && m.FyMPa is null))
+            {
+                output.WriteLine($"The name \"{unknown.Match}\" alone does not say how strong it is. Add its \"fyMPa\" and \"fuMPa\".");
+            }
             return Fine;
         }
+        OutputFile.Check([file, projectFile], [options.GetValueOrDefault("--report"), options.GetValueOrDefault("--viewer")]);
         Project project = projectFile is null ? new Project() : Project.Read(projectFile);
         PhysicalModel building = Read(file, progress);
         return args[0] == "joints" ? Joints(building, project, output) : Check(building, project, options, output, progress);
@@ -95,13 +131,13 @@ internal static class Program
                 Findings = study.Findings,
                 Date = DateTimeOffset.Now,
             };
-            Write(report, s => CalculationReport.Write(s, data));
+            OutputFile.Write(report, s => CalculationReport.Write(s, data));
             progress.WriteLine($"wrote {report}");
         }
         if (options.TryGetValue("--viewer", out string? viewer))
         {
             string page = ViewerData.Page(study);
-            Write(viewer, s => s.Write(Encoding.UTF8.GetBytes(page)));
+            OutputFile.Write(viewer, s => s.Write(Encoding.UTF8.GetBytes(page)));
             progress.WriteLine($"wrote {viewer}");
         }
         Summary.Write(study, output);
@@ -123,8 +159,11 @@ internal static class Program
         static string Clean(string text) => text.ReplaceLineEndings(" ").Replace('\t', ' ');
     }
 
-    /// <summary>A project file with the usual assumptions, and every material of the building spelled out.</summary>
-    private static Project Draft(PhysicalModel building)
+    /// <summary>
+    /// A project file with the usual assumptions, and every material of the building spelled out. Strengths that are only guessed, or
+    /// that differ from member to member, stay out of it, or the guess would come back as a fact.
+    /// </summary>
+    internal static Project Draft(PhysicalModel building)
     {
         Materials materials = new([]);
         return new Project
@@ -132,12 +171,17 @@ internal static class Program
             Title = Path.GetFileNameWithoutExtension(building.Source),
             Materials =
             [
-                .. building.Members.Select(m => m.Material).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().Order(StringComparer.Ordinal).Select(name =>
+                // The first match counts, so a name that is part of another has to come after it.
+                .. building.Members.Where(m => !string.IsNullOrWhiteSpace(m.Material)).GroupBy(m => m.Material!.Trim())
+                    .OrderByDescending(g => g.Key.Length).ThenBy(g => g.Key, StringComparer.Ordinal).Select(group =>
                 {
-                    MaterialChoice m = materials.Of(name);
-                    return new ProjectMaterial(name!)
+                    MaterialChoice[] all = [.. group.Select(m => materials.Of(m.Material, m.Shape)).Distinct()];
+                    MaterialChoice m = all[0];
+                    bool known = all.Length == 1 && !m.Guessed;
+                    return new ProjectMaterial(group.Key)
                     {
-                        Kind = m.Kind, FyMPa = Known(m.Material.Fy), FuMPa = Known(m.Material.Fu), StiffnessGPa = m.Material.E / 1e9, DensityKgPerM3 = m.Material.Density,
+                        Kind = m.Kind, FyMPa = known ? Known(m.Material.Fy) : null, FuMPa = known ? Known(m.Material.Fu) : null,
+                        StiffnessGPa = m.Material.E / 1e9, DensityKgPerM3 = m.Material.Density,
                     };
                 }),
             ],
@@ -163,24 +207,6 @@ internal static class Program
             throw new UserException($"cannot read {file}: {e.Message}");
         }
         throw new UserException($"{file} has no beams, columns or braces that could be read");
-    }
-
-    /// <summary>Writes a file in one go, so that a failure never leaves half of one behind.</summary>
-    private static void Write(string path, Action<Stream> write)
-    {
-        string part = path + ".part";
-        try
-        {
-            using (FileStream stream = File.Create(part))
-            {
-                write(stream);
-            }
-            File.Move(part, path, overwrite: true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            throw new UserException($"cannot write {path}: {e.Message}");
-        }
     }
 
     private static (string File, Dictionary<string, string> Options) Parse(string[] args, params string[] allowed)

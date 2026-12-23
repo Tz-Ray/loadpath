@@ -66,12 +66,15 @@ public enum FixityRule
     /// <summary>Rigid because the node could turn freely if every member in it were pinned.</summary>
     HoldsJoint,
 
-    /// <summary>Rigid because the member is joined nowhere else and would fall if it were pinned.</summary>
+    /// <summary>
+    /// Rigid because the member is joined nowhere else, or its whole structure stands on this one base, and would fall if it were
+    /// pinned.
+    /// </summary>
     OnlySupport,
 
     /// <summary>
-    /// The foot of a column, held as <see cref="JoiningOptions.ColumnBase"/> says: by the ground, in which case the member
-    /// itself is rigid to its node, or by a beam it stands on.
+    /// The foot of a column, held as <see cref="JoiningOptions.ColumnBase"/> says: by the ground or by a beam it stands on. On the
+    /// ground it is the support that turns or not; the member itself is always rigid to its node.
     /// </summary>
     Base,
 

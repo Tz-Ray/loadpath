@@ -163,6 +163,36 @@ public class FrameTests
         Assert.Equal(1, Math.Abs(middle.Y), 1e-9);
     }
 
+    /// <summary>
+    /// A push F at the tip of a cantilever bends it by L^3/(3 E I), with slopes whose squares add up to 2 L^5/(15 E^2 I^2). Their quotient
+    /// 2.5 E I/L^2 is Rayleigh's estimate of the buckling load, whose exact value is pi^2/4 = 2.467. All of this for one element and four.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Pushes_tell_stiffness_and_softening(int pieces)
+    {
+        const double Length = 5, Stiff = 200e9 * 8e-6;
+        Node a = Node("a", 0, 0, Freedoms.All), b = Node("b", 0, Length), c = Node("c", 1, Length);
+        FrameAnalysis analysis = new(Structure([a, b, c], [Member("m", a, b, Flat(0.01, 8e-6), Steel), Member("n", b, c, Flat(0.01, 8e-6), Steel)]), pieces);
+        Pushes pushes = analysis.Push([[new NodeLoad("b", Vec3.UnitX)], [new NodeLoad("b", new Vec3(0, 0, 1))]]);
+        double moved = Length * Length * Length / (3 * Stiff);
+        Near(moved, pushes.Flexibility[0][0], 1e-9);
+        Near(Length / (200e9 * 0.01), pushes.Flexibility[1][1], 1e-9);
+        Assert.Equal(0, pushes.Flexibility[0][1] / moved, 1e-9);
+
+        // The column stands with its z along X. The beam at its top turns with it by L^2/(2 E I), as a rigid body.
+        double[][] column = pushes.Softening([(0, 1), (0, 0)]), beam = pushes.Softening([(0, 0), (0, 1)]);
+        Near(2 * Math.Pow(Length, 5) / (15 * Stiff * Stiff), column[0][0], 1e-9);
+        Near(Math.Pow(Length * Length / (2 * Stiff), 2), beam[0][0], 1e-9);
+        Near(2.5 * Stiff / (Length * Length), pushes.Flexibility[0][0] / column[0][0], 1e-9);
+
+        // Twice the push moves everything twice as far.
+        Pushes twice = pushes.Mixed([[2, 0]]);
+        Near(4 * moved, twice.Flexibility[0][0], 1e-9);
+        Near(4 * column[0][0], twice.Softening([(0, 1), (0, 0)])[0][0], 1e-9);
+    }
+
     [Fact]
     public void Tension_does_not_buckle()
     {
@@ -193,6 +223,34 @@ public class FrameTests
         Near(3.58770, modes[2].Frequency, 5e-4);
         Near(0.6131, modes[0].MassShare.Z, 1e-3); // textbook share of the first bending mode
         Assert.Equal(0, modes[0].MassShare.X, 1e-9);
+    }
+
+    /// <summary>Two masts joined by a slack beam under a heavy load: the beam bounces slowly, but that is not how the structure moves.</summary>
+    [Fact]
+    public void The_sway_of_a_structure_is_told_from_the_vibration_of_a_member()
+    {
+        const double H = 5, L = 10, I = 1e-5, Load = 1000, G = 9.80665;
+        Node a = Node("a", 0, 0, Freedoms.All), b = Node("b", 0, H), c = Node("c", L, H), d = Node("d", L, 0, Freedoms.All);
+        Member beam = Member("beam", b, c, Flat(0.01, 1e-8), Steel) with { StartRelease = Freedoms.RotY, EndRelease = Freedoms.RotY };
+        AnalysisModel model = Structure([a, b, c, d], [Member("left", a, b, Flat(0.01, I), Steel), beam, Member("right", d, c, Flat(0.01, I), Steel)],
+            Case("weight", new LineLoad("beam", new Vec3(0, 0, -Load), new Vec3(0, 0, -Load))));
+        FrameAnalysis analysis = new(model);
+        Dictionary<string, double> weight = new() { ["weight"] = 1 };
+
+        double mass = Load * L / G + Steel.Density * 0.01 * (L + 2 * H / 2); // the load, the beam and the upper halves of the masts
+        double sway = Math.Sqrt(2 * 3 * Steel.E * I / Math.Pow(H, 3) / mass) / (2 * Math.PI);
+        VibrationMode slowest = analysis.Vibration(1, weight)[0], building = analysis.Sway(1, weight)[0];
+        Assert.True(slowest.Frequency < 0.1 * sway);
+        Assert.True(slowest.Shape.IsLocal);
+        Assert.False(building.Shape.IsLocal);
+        Near(sway, building.Frequency, 2e-3);
+        Near(mass / (mass + Steel.Density * 0.01 * H), building.MassShare.X, 1e-6);
+
+        // Half of a member's own mass goes to each end. What is at the foot stays there.
+        AnalysisModel mast = Structure([a, b], [Member("mast", a, b, Flat(0.01, I), Material(200e9, density: 7850))]);
+        VibrationMode own = Assert.Single(new FrameAnalysis(mast).Sway(3));
+        Near(Math.Sqrt(3 * 200e9 * I / Math.Pow(H, 3) / (7850 * 0.01 * H / 2)) / (2 * Math.PI), own.Frequency, 1e-6);
+        Assert.Equal(0.5, own.MassShare.X, 1e-6);
     }
 
     [Fact]

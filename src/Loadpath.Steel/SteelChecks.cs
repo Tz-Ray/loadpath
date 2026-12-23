@@ -28,6 +28,24 @@ public static class SteelChecks
         return new MemberChecker(member, method, strength, service ?? []).Run();
     }
 
+    /// <summary>
+    /// Pns of C2.3: what a cross-section carries in compression before the member buckles as a whole, with the effective area of E7 at
+    /// the yield stress if it has slender plates.
+    /// </summary>
+    public static double CrossSectionStrength(Section section, Material material)
+    {
+        double yielding = material.Fy * section.Area;
+        if (!(yielding > 0))
+        {
+            return yielding;
+        }
+
+        // So short that only its plates can buckle.
+        SteelMember stub = new("", section, material, 1e-3 * Math.Sqrt(section.Area));
+        Strength strength = ShapeRules.For(new Basis(stub, DesignMethod.Lrfd)).Compression();
+        return strength.Missing is null ? Math.Min(yielding, strength.States.Min(state => state.Nominal.Value)) : yielding;
+    }
+
     private static void Validate(SteelMember member, IReadOnlyList<Demand> strength, IReadOnlyList<Demand> service)
     {
         double[] positive =
@@ -49,7 +67,7 @@ public static class SteelChecks
             IReadOnlyList<Station> stations = demand.Stations;
             double slack = 1e-6 * member.Length;
             Require(stations.Count >= 2 && Math.Abs(stations[0].At) <= slack && Math.Abs(stations[^1].At - member.Length) <= slack
-                && stations.Zip(stations.Skip(1)).All(pair => pair.First.At <= pair.Second.At),
+                && stations.Zip(stations.Skip(1)).All(pair => pair.First.At <= pair.Second.At + slack),
                 $"the stations of {demand.Name} do not run from the start of the member to its end");
             Require(stations.All(s => double.IsFinite(s.Forces.N + s.Forces.Vy + s.Forces.Vz + s.Forces.T + s.Forces.My + s.Forces.Mz
                 + s.Displacement.X + s.Displacement.Y + s.Displacement.Z)), $"the forces of {demand.Name} are not all numbers");

@@ -15,12 +15,12 @@ export interface Context {
     visit(decision: number): void;
 }
 
-export const STATUS: Record<Status, string> = { failed: 'Fails', unchecked: 'Not checked', exempt: 'No check needed', passed: 'Passes' };
+export const STATUS: Record<Status, string> = { failed: 'Fails', unchecked: 'Not checked', partly: 'Passes but for the force along it, which is not known', exempt: 'No check needed', passed: 'Passes' };
 
 /** What to write where there is room for one number. */
 export function verdict({ status, ratio: r }: Pick<Physical, 'status' | 'ratio'>): string {
     if (status === 'unchecked') return 'not checked';
-    return r === null ? { failed: 'fails', passed: 'passes', exempt: 'none needed' }[status] : ratio(r);
+    return r === null ? { failed: 'fails', partly: 'not checked', passed: 'passes', exempt: 'none needed' }[status] : ratio(r);
 }
 
 /** Section and storey, for a list. Many files name members after their section: once is enough. */

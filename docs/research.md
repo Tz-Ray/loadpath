@@ -531,6 +531,21 @@ Working rules for this repository:
 4. Type in only the few section properties that a test needs, with the source.
 5. Do not commit or rehost the specification.
 
+### 7.4 Strength of American grades
+
+Smallest yield and tensile strength in MPa, as `Materials.cs` has them. The standards themselves were not opened.
+
+| Standard | Grade: yield / tensile | Source |
+|---|---|---|
+| A572 | 42: 290 / 415, 50: 345 / 450, 55: 380 / 485, 60: 415 / 520, 65: 450 / 550 | [SSAB](https://www.ssab.com/en-us/brands-and-products/commercial-steel/structural-steel/astm-a572) and others (S) |
+| A913 | 50: 345 / 450, 60: 415 / 520, 65: 450 / 550, 70: 485 / 620 | [ArcelorMittal](https://ami.arcelormittal.com/structural-shapes/A913_HighStrengthSteel/) and others (S) |
+| A500, round tubes | A: 230 / 310, B: 290 / 400, C: 315 / 425, D: 250 / 400 | [Wikipedia](https://en.wikipedia.org/wiki/ASTM_A500) (R); B also in the commentary to AISC 360-16 (R) |
+| A500, square and rectangular tubes | A: 270 / 310, B: 315 / 400, C: 345 / 425, D: 250 / 400 | the same |
+| A53 | A: 205 / 330, B: 240 / 415 | [Federal Steel Supply](https://www.fedsteel.com/products/carbon-pipe-and-tube/astm-a53/) (S). Butt-welded pipe (type F) of grade A is weaker |
+
+The 2021 edition of A500 raised some strengths ([Steel Tube Institute](https://steeltubeinstitute.org/wp-content/uploads/2022/08/HSS_Article_ASTM-080722.pdf), R). Files do not
+name the edition, so the older and lower values are used, which are also those of the edition that AISC 360-16 refers to.
+
 ---
 
 ## 8. Open items

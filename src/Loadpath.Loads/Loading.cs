@@ -35,7 +35,7 @@ public sealed record LoadingOptions
 
     /// <summary>
     /// Sideways share of the gravity loads that stands for a frame that is not perfectly plumb. 0.002 follows C2.2b of
-    /// AISC 360-16. Applied where no other sideways load acts.
+    /// AISC 360-16. It acts in every combination; where there is wind or earthquake, in the same direction.
     /// </summary>
     public double Notional { get; init; } = 0.002;
 
@@ -43,6 +43,9 @@ public sealed record LoadingOptions
 
     /// <summary>Whether flat floors with bays move sideways as rigid plates.</summary>
     public bool RigidFloors { get; init; } = true;
+
+    /// <summary>Whether something outside the frame will keep the rigid floors in place. Only for messages.</summary>
+    public bool FloorsHeld { get; init; }
 
     /// <summary>Points in bays without a floor; see <see cref="Floors.Find"/>.</summary>
     public IReadOnlyList<Vec3> Openings { get; init; } = [];
@@ -58,14 +61,15 @@ public static class Loading
 {
     private const double Gravity = 9.80665;
 
-    public static LoadedFrame Apply(AnalysisModel frame, Func<Member, bool> isBeam, Func<Member, string?> storey, LoadingOptions options)
+    private static readonly string[] Directions = ["X", "Y"];
+
+    /// <param name="storey">Name of the storey a member belongs to, or null.</param>
+    /// <param name="name">What people call a member, for messages.</param>
+    public static LoadedFrame Apply(
+        AnalysisModel frame, Func<Member, bool> isBeam, Func<Member, string?> storey, LoadingOptions options, Func<Member, string>? name = null)
     {
-        List<Finding> findings = [];
         IReadOnlyList<Level> levels = Floors.Find(frame, isBeam, storey, options.Span, options.Openings);
-        if (levels.All(l => l.Bays.Count == 0))
-        {
-            findings.Add(new Finding(Severity.Warning, "no-bays", "", "No beams enclose an area, so no floor load could be placed. Only the frame's own weight acts."));
-        }
+        List<Finding> findings = [.. new FloorFindings(frame, levels, options, name ?? (m => m.Source ?? m.Id)).Of(isBeam)];
 
         List<LoadCase> cases = [new LoadCase("D", Pressure(levels, options.FloorDead, options.RoofDead), SelfWeight: 1)];
         Add("L", Pressure(levels, options.FloorLive, 0));
@@ -74,12 +78,16 @@ public static class Loading
 
         Weights weights = new(frame);
         Dictionary<string, double> dead = weights.Of(cases[0]);
-        string[] directions = ["X", "Y"];
-        foreach (string d in directions)
+        Wind[] wind = options.Wind == 0 ? [] : [.. Directions.Select(d => Wind.Of(frame, levels, dead, options.Wind, Unit(d)))];
+        foreach ((string d, Wind w) in Directions.Zip(wind))
         {
-            Add("W" + d, Wind(frame, levels, dead, options.Wind, Unit(d)));
+            Add("W" + d, w.Loads);
         }
-        foreach (string d in directions)
+        if (wind.Length > 0 && wind.All(w => w.Loads.Count == 0))
+        {
+            findings.Add(new(Severity.Error, "no-wind", "", "No beams lie above the ground, so no wind load could be placed."));
+        }
+        foreach (string d in Directions)
         {
             Add("E" + d, Earthquake(frame, dead, options, Unit(d)));
         }
@@ -87,7 +95,7 @@ public static class Loading
         {
             foreach (LoadCase g in gravity)
             {
-                foreach (string d in directions)
+                foreach (string d in Directions)
                 {
                     Add($"N{d}({g.Name})", [.. weights.Of(g).Select(w => new NodeLoad(w.Key, options.Notional * w.Value * Unit(d)))]);
                 }
@@ -108,7 +116,7 @@ public static class Loading
             }
         }
         AnalysisModel model = frame with { Cases = cases, Combinations = Combine([.. cases.Select(c => c.Name)], options.Design), Diaphragms = floors };
-        return new LoadedFrame(model, levels, findings, Notes(options, floors.Count));
+        return new LoadedFrame(model, levels, findings, Notes(options, floors.Count, wind));
 
         void Add(string name, IReadOnlyList<Load> loads)
         {
@@ -133,47 +141,6 @@ public static class Loading
             }
         }
         return loads;
-    }
-
-    /// <summary>
-    /// Each level takes the wind on half the storey above and half the one below, over the width it presents, and passes it to
-    /// its nodes in proportion to their weight.
-    /// </summary>
-    private static List<Load> Wind(AnalysisModel frame, IReadOnlyList<Level> levels, Dictionary<string, double> dead, double pressure, Vec3 direction)
-    {
-        Dictionary<string, Vec3> at = frame.Nodes.ToDictionary(n => n.Id, n => n.Position);
-        Level[] floors = [.. levels.Where(l => l.Bays.Count > 0)];
-        if (pressure == 0 || floors.Length == 0)
-        {
-            return [];
-        }
-        double ground = frame.Nodes.Min(n => n.Position.Z);
-        Vec3 across = Vec3.UnitZ.Cross(direction);
-        List<Load> loads = [];
-        foreach (Level level in floors.Where(l => l.Elevation > ground + 0.5))
-        {
-            Level[] near = [.. floors.Where(l => Overlap(l, level))];
-            double above = near.Where(l => l.Elevation > level.Elevation + 1).Select(l => l.Elevation).DefaultIfEmpty(level.Elevation).Min();
-            double below = near.Where(l => l.Elevation < level.Elevation - 1).Select(l => l.Elevation).DefaultIfEmpty(ground).Max();
-            double[] places = [.. level.Nodes.Select(n => at[n].Dot(across))];
-            double force = pressure * (above - below) / 2 * (places.Max() - places.Min());
-            string[] free = [.. level.Nodes.Where(dead.ContainsKey)];
-            double weight = free.Sum(n => dead[n]);
-            loads.AddRange(free.Select(n => new NodeLoad(n, force * dead[n] / weight * direction)));
-        }
-        return loads;
-
-        bool Overlap(Level a, Level b)
-        {
-            foreach (Vec3 axis in new[] { Vec3.UnitX, Vec3.UnitY })
-            {
-                if (a.Nodes.Max(n => at[n].Dot(axis)) <= b.Nodes.Min(n => at[n].Dot(axis)) || b.Nodes.Max(n => at[n].Dot(axis)) <= a.Nodes.Min(n => at[n].Dot(axis)))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
     }
 
     /// <summary>The equivalent static forces: base shear spread by weight times a power of height.</summary>
@@ -239,6 +206,11 @@ public static class Loading
     /// The basic combinations for strength of ASCE/SEI 7-16, section 2.3 for LRFD and 2.4 for ASD, as far as the load cases go.
     /// Earthquake forces are taken as they are, without vertical shaking or overstrength.
     /// </summary>
+    /// <remarks>
+    /// C2.2b(4) of AISC 360-16 lets notional loads be left out beside wind and earthquake if the frame drifts at most 1.7 times as far
+    /// on the deflected structure as in first order. They are always added here. That is allowed, it is on the safe side, and it
+    /// needs no second set of combinations that depends on the outcome of the first. In a stiff frame they are small beside the wind.
+    /// </remarks>
     internal static IReadOnlyList<Combination> Combine(IReadOnlyCollection<string> cases, Design design)
     {
         (double D, double L, double Lr, double W, double E)[] rows = design == Design.Lrfd
@@ -260,22 +232,21 @@ public static class Loading
             if (w != 0 || e != 0)
             {
                 (string kind, double factor) = w != 0 ? ("W", w) : ("E", e);
-                foreach (string direction in new[] { "X", "Y" })
+                foreach (string direction in Directions.Where(d => cases.Contains(kind + d)))
                 {
-                    if (cases.Contains(kind + direction))
+                    foreach (int sign in new[] { 1, -1 })
                     {
-                        Put([.. gravity, (kind + direction, factor)]);
-                        Put([.. gravity, (kind + direction, -factor)]);
+                        Put([.. gravity, (kind + direction, sign * factor), .. Notional(gravity, direction, sign)]);
                     }
                 }
             }
             else if (gravity.Any(g => cases.Contains($"NX({g.Case})")))
             {
-                foreach (string direction in new[] { "X", "Y" })
+                foreach (string direction in Directions)
                 {
-                    foreach (double sign in new[] { 1.0, -1.0 })
+                    foreach (int sign in new[] { 1, -1 })
                     {
-                        Put([.. gravity, .. gravity.Select(g => ($"N{direction}({g.Case})", sign * g.Factor))]);
+                        Put([.. gravity, .. Notional(gravity, direction, sign)]);
                     }
                 }
             }
@@ -285,6 +256,9 @@ public static class Loading
             }
         }
         return result;
+
+        IEnumerable<(string Case, double Factor)> Notional(List<(string Case, double Factor)> gravity, string direction, int sign) =>
+            gravity.Select(g => ($"N{direction}({g.Case})", sign * g.Factor)).Where(n => cases.Contains(n.Item1));
 
         void Put(List<(string Case, double Factor)> parts)
         {
@@ -306,7 +280,7 @@ public static class Loading
         }
     }
 
-    private static List<string> Notes(LoadingOptions o, int rigid)
+    private static List<string> Notes(LoadingOptions o, int rigid, Wind[] wind)
     {
         List<string> notes =
         [
@@ -318,9 +292,9 @@ public static class Loading
                 _ => "Floors span the shorter way across bays more than 1.5 times as long as wide, and otherwise rest on the nearest beam.",
             },
         ];
-        if (o.Wind > 0)
+        if (wind is [Wind x, Wind y])
         {
-            notes.Add(FormattableString.Invariant($"Wind: {o.Wind / 1000:0.##} kPa on the outline of the building along X and Y, in both directions."));
+            notes.Add(FormattableString.Invariant($"Wind: {o.Wind / 1000:0.##} kPa on the outline of the frame along X and Y, in both Directions. Along X it meets {x.Outline:0} m² and along Y {y.Outline:0} m². The lower half of the lowest storey, {x.ToGround:0} and {y.ToGround:0} m², passes its load to the ground directly."));
         }
         if (o.SeismicCoefficient > 0)
         {
@@ -328,7 +302,7 @@ public static class Loading
         }
         if (o.Notional > 0)
         {
-            notes.Add(FormattableString.Invariant($"Out-of-plumb: {o.Notional:0.####} of the gravity loads act sideways in combinations without wind or earthquake."));
+            notes.Add(FormattableString.Invariant($"Out-of-plumb: {o.Notional:0.####} of the gravity loads act sideways in every combination, in the direction of the wind or the earthquake if there is one."));
         }
         if (rigid > 0)
         {

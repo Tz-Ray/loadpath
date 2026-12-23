@@ -80,7 +80,7 @@ public class StudyTests
         Near(load * Bay * Bay / 8, bending.Demand!.Value, 2e-3);
         // The floor holds its top flange, so it reaches its plastic moment.
         Near(0.9 * 355e6 * Sections.Of("", Light).Zy, bending.Capacity!.Value, 1e-9);
-        Assert.Equal(Outcome.Passed, check.Outcome);
+        Assert.True(check.PassedButForAxialForce);
 
         double span = Bay;
         double sag = 5 * 2000 * (Bay / 2) * Math.Pow(span, 4) / (384 * 200e9 * Sections.Of("", Light).Iy);
@@ -117,6 +117,26 @@ public class StudyTests
         Assert.False(propped.AllPassed);
     }
 
+    /// <summary>What the joints say about a base is what the model does there, also where the frame needed a stiffer one.</summary>
+    [Fact]
+    public void Bases_are_reported_as_they_are_modelled()
+    {
+        StudyResult braced = Study.Run(House(), Plain);
+        Assert.All(braced.Joined.Decisions.Where(d => d.FixityRule == FixityRule.Base), d => Assert.Equal(Fixity.Pinned, d.Fixity));
+        Agree(braced);
+        StudyResult bare = Study.Run(House(braced: false), Plain with { Joints = new() { BeamToColumn = JointChoice.Pinned, BeamToBeam = JointChoice.Pinned } });
+        Assert.Contains(bare.Joined.Decisions, d => d.FixityRule == FixityRule.Base && d.Fixity == Fixity.Rigid);
+        Agree(bare);
+
+        static void Agree(StudyResult study)
+        {
+            Dictionary<string, Freedoms> held = study.Model.Nodes.ToDictionary(n => n.Id, n => n.Fixed);
+            JointDecision[] bases = [.. study.Joined.Decisions.Where(d => d.Rule == JointRule.Ground && d.FixityRule == FixityRule.Base)];
+            Assert.Equal(4, bases.Length);
+            Assert.All(bases, d => Assert.Equal(held[d.Node] == Freedoms.All, d.Fixity == Fixity.Rigid));
+        }
+    }
+
     /// <summary>
     /// A short beam lies across the head of a column like a see-saw and carries a post on each end, which carry the roof. Its joint
     /// to the column has to become rigid. Rigid roof beams would hold it as well, but badly.
@@ -142,6 +162,15 @@ public class StudyTests
     }
 
     /// <summary>Walls take the wind, so nothing is left for the columns but to stand.</summary>
+    [Fact]
+    public void A_frame_that_buckles_under_everything_gets_no_result_and_no_pass()
+    {
+        StudyResult study = Study.Run(House(), Plain with { Loads = Plain.Loads with { FloorDeadKPa = 20000, RoofDeadKPa = 20000 } });
+        Assert.NotEmpty(study.Unstable);
+        Assert.DoesNotContain(study.Results, r => study.Model.Combinations.Any(c => c.Name == r.Name && !r.Name.StartsWith("Service", StringComparison.Ordinal)));
+        Assert.DoesNotContain(study.Verdicts.Values, v => v == Verdict.Passed);
+    }
+
     [Fact]
     public void Walls_can_hold_the_floors()
     {
@@ -222,7 +251,9 @@ public class StudyTests
             Assert.InRange(member.GetProperty("start").GetInt32(), 0, nodes - 1);
             Assert.InRange(member.GetProperty("section").GetInt32(), 0, root.GetProperty("sections").GetArrayLength() - 1);
             JsonElement check = member.GetProperty("check");
-            Assert.True(check.GetProperty("outcome").GetString() == "Passed", $"{member.GetProperty("name")}: {check}");
+            bool beam = member.GetProperty("role").GetString() == "Beam"; // the rigid floor hides what force it has along its axis
+            Assert.True(check.GetProperty("outcome").GetString() == (beam ? "NotChecked" : "Passed"), $"{member.GetProperty("name")}: {check}");
+            Assert.Equal(beam, check.TryGetProperty("butForAxialForce", out JsonElement hidden) && hidden.GetBoolean());
         }
         foreach (JsonElement result in root.GetProperty("results").EnumerateArray())
         {
@@ -231,7 +262,9 @@ public class StudyTests
             Assert.All(result.GetProperty("members").EnumerateArray(), m => Assert.Equal(3 * m.GetProperty("at").GetArrayLength(), m.GetProperty("move").GetArrayLength()));
         }
         Assert.Equal(["Case", "Combination"], root.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("kind").GetString()!).Distinct());
-        Assert.NotEmpty(root.GetProperty("modes").EnumerateArray());
+        JsonElement[] modes = [.. root.GetProperty("modes").EnumerateArray()];
+        Assert.Equal("Building", modes[0].GetProperty("extent").GetString());
+        Assert.Contains(modes, m => m.GetProperty("kind").GetString() == "Vibration" && m.TryGetProperty("extent", out JsonElement e) && e.GetString() == "Local");
     }
 
     [Fact]
@@ -261,11 +294,149 @@ public class StudyTests
     [Fact]
     public void The_summary_counts_members_and_not_the_parts_they_are_checked_in()
     {
-        StudyResult study = Study.Run(House(), Plain);
+        StudyResult study = Study.Run(House(), Loose);
         Assert.True(study.Runs.Count > study.Building.Members.Count); // columns are checked storey by storey
-        using StringWriter text = new();
-        Summary.Write(study, text);
-        Assert.Contains($"Members checked: {study.Building.Members.Count} passed, 0 failed, 0 not fully checked; 0 not checked at all", text.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"Members checked: {study.Building.Members.Count} passed, 0 failed, 0 not fully checked; 0 not checked at all", Summed(study), StringComparison.Ordinal);
+    }
+
+    /// <summary>Success means that every member that was read was checked and passed. Whatever is missing takes that away.</summary>
+    [Fact]
+    public void Only_a_building_without_gaps_passes()
+    {
+        PhysicalModel house = House();
+        StudyResult whole = Study.Run(house, Loose);
+        Assert.True(whole.AllPassed, Summed(whole));
+
+        // A sound frame and a beam that floats beside it.
+        PhysicalMember floating = new("F", "Floating", MemberRole.Beam, new(20, 0, Height), new(26, 0, Height), Vec3.UnitZ, Light, "S355", null, null, null, []);
+        StudyResult gap = Study.Run(house with { Members = [.. house.Members, floating], Read = house.Read + 1 }, Loose);
+        Assert.Contains("1 more could not be analysed", Summed(gap), StringComparison.Ordinal);
+        Assert.Equal(Verdict.Absent, gap.Verdicts["F"]);
+        Assert.False(gap.AllPassed);
+
+        // One drawn twice, one of concrete, and one that could not be read.
+        PhysicalMember twin = house.Members.Single(m => m.Id == "S1") with { Id = "S1 again" };
+        Assert.False(Study.Run(house with { Members = [.. house.Members, twin], Read = house.Read + 1 }, Loose).AllPassed);
+        StudyResult concrete = Study.Run(house with { Members = [.. house.Members.Select(m => m.Id == "C00" ? m with { Material = "Concrete C30/37" } : m)] }, Loose);
+        Assert.Equal(Verdict.Unchecked, concrete.Verdicts["C00"]);
+        Assert.False(concrete.AllPassed);
+        Assert.False(Study.Run(house with { Read = house.Read + 1 }, Loose).AllPassed);
+
+        // Members as short as pencils: the unit is wrong, whatever came out.
+        Assert.False((whole with { Building = house with { Members = [.. house.Members.Select(m => m with { End = m.Start + 0.01 * (m.End - m.Start) })] } }).AllPassed);
+    }
+
+    /// <summary>A beam in a rigid floor has no force along its axis in the model. That is not the same as having none.</summary>
+    [Fact]
+    public void Forces_that_a_rigid_floor_hides_are_not_checked()
+    {
+        StudyResult rigid = Study.Run(House(), Plain);
+        foreach (MemberCheck beam in rigid.Checks.Where(c => rigid.Runs.Single(r => r.Id == c.Member).Source.Role == MemberRole.Beam))
+        {
+            Assert.Equal((Outcome.NotChecked, true), (beam.Outcome, beam.PassedButForAxialForce));
+            Assert.Contains(beam.Checks, c => c.Reason == "the rigid floor hides the force along this beam");
+            Assert.DoesNotContain(beam.Checks, c => c.Reason.Contains("no combination puts the member in", StringComparison.Ordinal));
+        }
+        Assert.All(rigid.Checks.Where(c => !c.Member.StartsWith('G') && !c.Member.StartsWith('E') && !c.Member.StartsWith('S')), c => Assert.Equal(Outcome.Passed, c.Outcome));
+        Assert.False(rigid.AllPassed);
+        Assert.Contains("Members checked: 12 passed, 0 failed, 10 not fully checked; 0 not checked at all", Summed(rigid), StringComparison.Ordinal);
+        Assert.Contains("10 of those not fully checked passed all but one thing: a rigid floor hides the force along them", Summed(rigid), StringComparison.Ordinal);
+
+        // Without the plate the girder beside a brace is pushed, and that is checked.
+        StudyResult soft = Study.Run(House(), Loose);
+        Assert.Contains(soft.Checks.Single(c => c.Member == "G0/1").Checks, c => c.Clause.StartsWith("E3", StringComparison.Ordinal) && c.Demand > 1000);
+    }
+
+    /// <summary>A slack beam swings sideways far below the building. Its frequency says nothing about the building.</summary>
+    [Fact]
+    public void The_building_sways_at_its_own_frequency()
+    {
+        PhysicalModel house = House();
+        PhysicalMember slack = new("Z", "Slack", MemberRole.Beam, new(0, Bay / 2, Height), new(Bay / 2, Bay / 2, Height), Vec3.UnitZ, new RectangleShape(0.15, 0.004), "S355", "Level 1", null, null, []);
+        StudyResult study = Study.Run(house with { Members = [.. house.Members, slack], Read = house.Read + 1 }, Plain);
+        VibrationMode sway = Assert.IsType<VibrationMode>(study.Sway);
+        Assert.True(Math.Max(sway.MassShare.X, sway.MassShare.Y) > 0.5);
+        Assert.False(sway.Shape.IsLocal);
+        Assert.True(study.Vibration[0].Shape.IsLocal);
+        Assert.True(study.Vibration[0].Frequency < 0.5 * sway.Frequency);
+        string text = Summed(study);
+        Assert.Contains(FormattableString.Invariant($"The building sways at {sway.Frequency:0.00} Hz"), text, StringComparison.Ordinal);
+        Assert.Contains(FormattableString.Invariant($"Single members vibrate from {study.Vibration[0].Frequency:0.00} Hz"), text, StringComparison.Ordinal);
+
+        Assert.Contains("No sway of the building as a whole was found", Summed(study with { Sway = null }), StringComparison.Ordinal);
+    }
+
+    /// <summary>C2.3(b) by hand: a mast under 0.7 of its yield load and a push at its top, bent with 0.8 tau_b of its stiffness.</summary>
+    [Fact]
+    public void Heavily_loaded_members_bend_more()
+    {
+        const double High = 2, Push = 1000, R = 0.7, Tau = 4 * R * (1 - R);
+        Section section = Sections.Of("", Heavy);
+        Material steel = new("S355", 200e9, 77.2e9, 0, 355e6, 490e6), soft = steel with { E = 0.8 * steel.E, G = 0.8 * steel.G };
+        double yield = steel.Fy * section.Area;
+        AnalysisModel mast = new([new("a", Vec3.Zero, Freedoms.All), new("b", new(0, 0, High))], [new("m", "a", "b", section with { ShearY = 0, ShearZ = 0 }, soft, Vec3.UnitX)],
+            [new("load", [new NodeLoad("b", new(Push, 0, -R * yield))])], []);
+        Combination only = new("load", new Dictionary<string, double> { ["load"] = 1 });
+        AnalysisResult found = Yielding.SecondOrder(new(mast), mast, only, new Dictionary<string, double> { ["m"] = yield }, out IReadOnlyDictionary<string, double> tau);
+        Near(Tau, tau["m"], 1e-6);
+        double k = Math.Sqrt(R * yield / (Tau * soft.E * section.Iy));
+        Near(Push * Math.Tan(k * High) / k, Math.Abs(found.Reactions["a"].Moment.Y), 1e-3);
+
+        // At half the yield load nothing changes.
+        _ = Yielding.SecondOrder(new(mast), mast, only, new Dictionary<string, double> { ["m"] = 1.45 * yield }, out tau);
+        Assert.Empty(tau);
+    }
+
+    [Fact]
+    public void Heavily_loaded_columns_are_softened_and_it_says_so()
+    {
+        PhysicalModel house = House();
+        house = house with { Members = [.. house.Members.Select(m => m.Role == MemberRole.Column ? m with { Shape = new IShape(0.2, 0.2, 0.009, 0.015, 0.018), Material = "S235" } : m)] };
+        foreach ((DesignMethod method, double load) in new[] { (DesignMethod.Lrfd, 95), (DesignMethod.Asd, 70) })
+        {
+            StudyResult study = Study.Run(house, Loose with { Method = method, Loads = Loose.Loads with { FloorDeadKPa = load, WindKPa = 0 } });
+            Finding[] softened = [.. study.Findings.Where(f => f.Code == "tau-b")];
+            Assert.Contains(softened, f => f.Subject == "C00");
+            Assert.All(softened, f => Assert.Equal(Severity.Note, f.Severity));
+            Assert.Empty(study.Unstable);
+        }
+    }
+
+    /// <summary>
+    /// A beam that leads from a frame into the air, with another hung from its end. Whether the solver notices that this is loose is
+    /// decided by the last digits, which differ between the frame as it is and the softened one. At these angles only the second was found loose.
+    /// </summary>
+    [Fact]
+    public void A_frame_that_only_seems_to_stand_is_not_a_crash()
+    {
+        foreach (double angle in new[] { 0.05, 0.65, 0.7, 0.75, 2, 2.35, 2.45 })
+        {
+            Vec3 across = At(0, 1, 0);
+            PhysicalModel mast = new("mast.ifc", "IFC4",
+            [
+                Of("C1", MemberRole.Column, At(0, 0, 0), At(0, 0, 4), across, Heavy), Of("C2", MemberRole.Column, At(0, 5, 0), At(0, 5, 4), across, Heavy),
+                Of("E", MemberRole.Beam, At(0, 0, 4), At(0, 5, 4), Vec3.UnitZ, Light), Of("G", MemberRole.Beam, At(0, 0, 4), At(6, 0, 5), Vec3.UnitZ, Deep),
+                Of("F", MemberRole.Beam, At(6, 0, 5), At(6, 5, 5), Vec3.UnitZ, Light),
+            ], 5, []);
+            StudyResult study = Study.Run(mast, new() { Joints = new() { BeamToColumn = JointChoice.Pinned, BeamToBeam = JointChoice.Pinned, ColumnBase = JointChoice.Rigid } });
+            Assert.False(study.AllPassed);
+            Assert.Contains(study.Findings, f => f.Severity == Severity.Error);
+
+            Vec3 At(double x, double y, double z) => new(Math.Cos(angle) * x - Math.Sin(angle) * y, Math.Sin(angle) * x + Math.Cos(angle) * y, z);
+        }
+
+        static PhysicalMember Of(string id, MemberRole role, Vec3 from, Vec3 to, Vec3 up, SectionShape shape) =>
+            new(id, id, role, from, to, up, shape, "S355", null, null, null, []);
+    }
+
+    /// <summary>Ten metres drawn as ten and read as millimetres: everything lies within the reach of one joint, or is thinner than a hair.</summary>
+    [Fact]
+    public void Trouble_in_the_analysis_is_explained()
+    {
+        PhysicalModel house = House();
+        PhysicalModel tiny = house with { Members = [.. house.Members.Select(m => m with { Start = 0.001 * m.Start, End = 0.001 * m.End })] };
+        UserException e = Assert.Throws<UserException>(() => Study.Run(tiny, Plain));
+        Assert.Contains("unit", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -293,6 +464,16 @@ public class StudyTests
             }
             Assert.True(after < 0.8 * before, $"{result.Name}: {after} of {before}");
         }
+    }
+
+    /// <summary>The same loads, but floors that may change shape in their plane, so that beams show the forces along them.</summary>
+    private static Project Loose => Plain with { Loads = Plain.Loads with { RigidFloors = false } };
+
+    private static string Summed(StudyResult study)
+    {
+        using StringWriter text = new();
+        Summary.Write(study, text);
+        return text.ToString();
     }
 
     private static double Length(AnalysisModel model, Member m)

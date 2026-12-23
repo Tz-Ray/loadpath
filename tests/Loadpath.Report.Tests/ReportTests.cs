@@ -44,6 +44,25 @@ public class ReportTests
     }
 
     [Fact]
+    public void A_force_that_a_floor_hides_is_counted_and_explained()
+    {
+        const string Why = "the rigid floor hides the force along this beam";
+        Samples.MemberCase sound = Samples.Cases.First(c => Samples.Check(c).Outcome == Outcome.Passed);
+        MemberCheck passed = Samples.Check(sound);
+        MemberCheck hidden = Samples.Check(sound with { Member = sound.Member with { Id = "hidden", AxialForceUnknown = Why } });
+        Assert.True(hidden.PassedButForAxialForce);
+        Workbook workbook = Samples.Read(Samples.Only(passed, hidden));
+        int first = Enumerable.Range(1, 20).First(row => workbook.Text("Summary", row, 1) == "Not checked");
+        Assert.Equal(1.0, workbook.Sheets["Summary"][(first, 2)].Value);
+        Assert.Equal("- for the axial force only", workbook.Text("Summary", first + 1, 1));
+        Assert.Equal(1.0, workbook.Sheets["Summary"][(first + 1, 2)].Value);
+        Assert.Equal(1.0, workbook.Sheets["Summary"][(first + 2, 2)].Value);
+        Assert.Contains(workbook.Sheets["Members"], cell => cell.Key.Column == 12 && cell.Value.Value is string text && text == $"Axial force: {Why}");
+        Assert.Contains(workbook.Sheets.Where(s => s.Key.StartsWith("Calc", StringComparison.Ordinal)).SelectMany(s => s.Value.Values), cell => cell.Value is string text && text == Why);
+        Assert.DoesNotContain(Building.Sheets["Summary"].Values, cell => cell.Value is string text && text.Contains("axial force only", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Loads_and_reactions_balance_in_every_result()
     {
         Assert.Equal(0, Fact("Results out of balance"));

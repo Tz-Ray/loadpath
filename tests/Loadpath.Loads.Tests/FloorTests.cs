@@ -154,6 +154,7 @@ public class FloorTests
         Vec3[] p = [new(0, 0, 3), new(5, 0, 3), new(5, 4, 6), new(0, 4, 6)];
         Level level = Assert.Single(Find(Frame(p, (0, 1), (1, 2), (2, 3), (3, 0)), Span.TwoWay));
         Assert.False(level.IsFlat);
+        Assert.Equal(2, level.Steep.Count);
         Assert.Equal(20, level.Bays[0].Area, 1e-12);
         Assert.Equal(20, Carried(level.Bays), 1e-12);
         Assert.Equal(5, level.Bays[0].Shares.Where(s => s.Member == "1-2").Max(s => s.To), 1e-12); // along the slope

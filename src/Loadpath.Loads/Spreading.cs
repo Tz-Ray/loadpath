@@ -16,7 +16,7 @@ public enum Span
 /// <param name="From">Share of the edge's length from its start.</param>
 internal readonly record struct Strip(int Edge, double From, double To, double WidthFrom, double WidthTo);
 
-/// <summary>Decides how much floor each edge of a bay carries. The widths are exact, not sampled.</summary>
+/// <summary>Decides how much floor each edge of a bay carries. The widths are exact, not sampled. An edge with line -1 is an open side without a beam.</summary>
 internal static class Spreading
 {
     /// <summary>Bays longer than this many times their width span one way.</summary>
@@ -70,9 +70,9 @@ internal static class Spreading
 
     /// <summary>
     /// Cuts the bay into slices along the span between the levels of its corners. In each slice the span has fixed edges at its
-    /// ends and a length that varies linearly. Half of it rests on either.
+    /// ends and a length that varies linearly. Half of it rests on either, or all of it on one if the other is an open side.
     /// </summary>
-    private static List<Strip> OneWay(IReadOnlyList<Edge> bay, Point span)
+    internal static List<Strip> OneWay(IReadOnlyList<Edge> bay, Point span)
     {
         double[] levels = [.. bay.Select(e => span.Cross(e.A)).Order()];
         double size = levels[^1] - levels[0];
@@ -99,8 +99,11 @@ internal static class Spreading
             {
                 (int near, double nearLow, double nearHigh) = crossed[k];
                 (int far, double farLow, double farHigh) = crossed[k + 1];
-                Add(near, low, high, (farLow - nearLow) / 2, (farHigh - nearHigh) / 2);
-                Add(far, low, high, (farLow - nearLow) / 2, (farHigh - nearHigh) / 2);
+                bool open = bay[near].Line < 0 || bay[far].Line < 0;
+                foreach (int edge in new[] { near, far }.Where(e => bay[e].Line >= 0))
+                {
+                    Add(edge, low, high, (farLow - nearLow) / (open ? 1 : 2), (farHigh - nearHigh) / (open ? 1 : 2));
+                }
             }
         }
         return strips;

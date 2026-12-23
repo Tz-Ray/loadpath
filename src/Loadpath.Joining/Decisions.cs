@@ -31,6 +31,7 @@ internal static class Decisions
         if (ground.Holds(body, end))
         {
             (double sure, string why) = ground.Why(body, end);
+            (fixity, fixityRule) = fixities.OnGround(body, end);
             return new(
                 body.Id, memberEnd, JointRule.Ground, null, 0, joint.Node, 0, extension, offset, fixity, fixityRule,
                 sure, miss?.Target.Id, miss?.Gap ?? 0, $"Stands on the ground: {why}.");

@@ -235,6 +235,40 @@ public class StudyTests
     }
 
     [Fact]
+    public void Viewer_data_are_exact_at_map_coordinates_and_in_balance()
+    {
+        Vec3 there = new(512_345.6789, 5_401_234.5678, 431.2345);
+        PhysicalModel house = House();
+        house = house with { Members = [.. house.Members.Select(m => m with { Start = m.Start + there, End = m.End + there })] };
+        StudyResult study = Study.Run(house, Plain);
+        using JsonDocument json = JsonDocument.Parse(ViewerData.Json(study));
+        JsonElement root = json.RootElement;
+        Assert.All(root.GetProperty("nodes").EnumerateArray().Zip(study.Model.Nodes), p => Assert.InRange((Vector(p.First.GetProperty("at")) - p.Second.Position).Length, 0, 1e-4));
+
+        JsonElement dead = root.GetProperty("loads").EnumerateArray().Single(l => l.GetProperty("name").GetString() == "D");
+        double[] lengths = [.. root.GetProperty("members").EnumerateArray().Select(m => (Vector(m.GetProperty("to")) - Vector(m.GetProperty("from"))).Length)];
+        double down = dead.GetProperty("ownWeight").GetDouble() - dead.GetProperty("nodes").EnumerateArray().Sum(n => Vector(n.GetProperty("force")).Z)
+            - dead.GetProperty("lines").EnumerateArray().Sum(l => (Vector(l.GetProperty("a")) + Vector(l.GetProperty("b"))).Z / 2
+                * (Math.Min(l.GetProperty("to").GetDouble(), lengths[l.GetProperty("member").GetInt32()]) - l.GetProperty("from").GetDouble()));
+        double up = root.GetProperty("results").EnumerateArray().First(r => r.GetProperty("name").GetString() == "D")
+            .GetProperty("reactions").EnumerateArray().Sum(r => Vector(r.GetProperty("force")).Z);
+        Assert.InRange(down / up, 0.9999, 1.0001);
+        Assert.All(root.GetProperty("loads").EnumerateArray(), l => Assert.Equal(l.GetProperty("name").GetString() == "D", l.TryGetProperty("ownWeight", out _)));
+
+        static Vec3 Vector(JsonElement a) => new(a[0].GetDouble(), a[1].GetDouble(), a[2].GetDouble());
+    }
+
+    [Fact]
+    public void The_summary_counts_members_and_not_the_parts_they_are_checked_in()
+    {
+        StudyResult study = Study.Run(House(), Plain);
+        Assert.True(study.Runs.Count > study.Building.Members.Count); // columns are checked storey by storey
+        using StringWriter text = new();
+        Summary.Write(study, text);
+        Assert.Contains($"Members checked: {study.Building.Members.Count} passed, 0 failed, 0 not fully checked; 0 not checked at all", text.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Pictures_need_fewer_stations_but_no_other_numbers()
     {
         foreach (AnalysisResult result in Study.Run(House(), Plain).Results)

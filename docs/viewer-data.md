@@ -8,7 +8,7 @@ document in place of the text `"LOADPATH_DATA"` inside
 ```
 
 `<` is written as `\u003c` in it, so nothing in a building file can end the script. Everything is in SI units (m, N, N·m, Pa, Hz,
-kg) with Z up. Numbers are rounded to six significant digits, diagrams and shapes to four. Fields marked `?` may be missing.
+kg) with Z up. Places are rounded to a tenth of a millimetre, other numbers to six significant digits, diagrams and shapes to four. Fields marked `?` may be missing.
 
 ```jsonc
 {
@@ -32,12 +32,14 @@ kg) with Z up. Numbers are rounded to six significant digits, diagrams and shape
       "releases": [0, 48],                       // bits as above, but local axes: what the joint does not hold
       "check": {                                 // the governing check; missing if the member was not checked
         "outcome": "Passed",                     // or Failed, NotChecked, NotRequired
-        "ratio": 0.83?, "name": "Flexure about x", "clause": "F2", "equation": "F2-2"?, "combination": "1.2D + 1.6L", "at": 3.1,
+        "ratio": 0.83?,                          // also with NotChecked, if another check of the member did give one
+        "name": "Flexure about x", "clause": "F2", "equation": "F2-2"?, "combination": "1.2D + 1.6L", "at": 3.1,
         "reason": ""                             // why it was not checked
       }?
     }
   ],
   "decisions": [                                 // two for every physical member: what each end was joined to and why
+    // also for members that have no piece, because they were left out of the analysis
     { "source": "3Uw...", "end": "Start", "rule": "Frames", "joinedTo": "1Ab..."?, "node": 4, "gap": 0.012, "extension": 0.15,
       "offset": 0.0, "fixity": "Pinned", "confidence": 0.9, "runnerUp": "2Cd..."?, "runnerUpGap": 0.4?, "explanation": "..." }
   ],
@@ -45,7 +47,8 @@ kg) with Z up. Numbers are rounded to six significant digits, diagrams and shape
     { "severity": "Warning", "code": "section-from-mesh", "subject": "3Uw..."?, "message": "..." }   // or Note, Error
   ],
   "loads": [                                     // for each load case, what acts on the pieces: for drawing arrows
-    { "name": "Dead", "nodes": [{ "node": 4, "force": [x, y, z] }],
+    { "name": "Dead", "ownWeight": 8955000?,     // N, all members together, if it acts in this case; not among the rest
+      "nodes": [{ "node": 4, "force": [x, y, z] }],
       "lines": [{ "member": 7, "from": 0.0, "to": 6.1, "a": [x, y, z], "b": [x, y, z] }] }   // N/m at each end, linear between
   ],
   "results": [                                   // load cases, then combinations

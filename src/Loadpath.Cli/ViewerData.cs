@@ -47,7 +47,10 @@ internal static class ViewerData
 
     private sealed class Writer(Utf8JsonWriter json, StudyResult study)
     {
-        private const string Many = "G6", Few = "G4";
+        /// <summary>Places are to a tenth of a millimetre even at the map coordinates of a survey, where six digits are half a metre.</summary>
+        private const string Many = "G6", Few = "G4", Exact = "0.####";
+
+        private const double Gravity = 9.80665;
 
         private readonly Dictionary<string, int> node = Numbered(study.Model.Nodes.Select(n => n.Id));
         private readonly Dictionary<string, int> piece = Numbered(study.Model.Members.Select(m => m.Id));
@@ -68,7 +71,7 @@ internal static class ViewerData
             {
                 json.WriteStartObject();
                 json.WriteString("id", n.Id);
-                Vector("at", n.Position);
+                Position("at", n.Position);
                 json.WriteNumber("fixed", (int)n.Fixed);
                 json.WriteEndObject();
             });
@@ -165,8 +168,8 @@ internal static class ViewerData
             json.WriteString("material", m.Material.Name);
             json.WriteNumber("start", node[m.Start]);
             json.WriteNumber("end", node[m.End]);
-            Vector("from", from);
-            Vector("to", to);
+            Position("from", from);
+            Position("to", to);
             json.WriteStartArray("axes");
             Vector(null, x);
             Vector(null, y);
@@ -236,6 +239,10 @@ internal static class ViewerData
         {
             json.WriteStartObject();
             json.WriteString("name", load.Name);
+            if (load.SelfWeight != 0)
+            {
+                Named("ownWeight", load.SelfWeight * Gravity * study.Model.Members.Sum(m => m.Section.Area * m.Material.Density * study.Results[0].Members[m.Id].Length));
+            }
             Array("nodes", load.Loads.OfType<NodeLoad>(), l =>
             {
                 json.WriteStartObject();
@@ -331,6 +338,13 @@ internal static class ViewerData
             json.WriteStartArray();
             Three(v);
             json.WriteEndArray();
+        }
+
+        private void Position(string name, Vec3 v)
+        {
+            digits = Exact;
+            Vector(name, v);
+            digits = Many;
         }
 
         private void Three(Vec3 v)

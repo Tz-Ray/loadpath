@@ -451,9 +451,11 @@ internal sealed class Study
         Parallel.For(0, steel.Length, i =>
         {
             Run run = steel[i];
-            Demand[] demands = [.. strength.Select(r => new Demand(r.Name, run.Stations(r)))];
-            (SteelMember member, Demand[] sagging) = Describe(run, demands, service);
-            checks[i] = SteelChecks.Check(member, project.Method, demands, sagging);
+            (checks[i], Demand[] demands) = Check(run, service, strength);
+            if (run.Mirror is not null)
+            {
+                checks[i] = Doubt(checks[i], Check(run.Mirror, service, strength).Result);
+            }
             double squeeze = -demands.Min(d => d.Stations.Min(s => s.Forces.N)) * (project.Method == DesignMethod.Asd ? 1.6 : 1);
             soft[i] = squeeze > 0.5 * run.Pieces[0].Material.Fy * run.Pieces[0].Section.Area;
         });
@@ -462,6 +464,32 @@ internal sealed class Study
             findings.Add(new(Severity.Warning, "tau-b", run.Source.Id, $"{run.Source.Name} carries more than half its yield load in compression. C2.3(b) asks for less bending stiffness there, which was not applied."));
         }
         return [.. checks];
+    }
+
+    private (MemberCheck Result, Demand[] Demands) Check(Run run, AnalysisResult[] service, AnalysisResult[] strength)
+    {
+        Demand[] demands = [.. strength.Select(r => new Demand(r.Name, run.Stations(r)))];
+        (SteelMember member, Demand[] sagging) = Describe(run, demands, service);
+        return (SteelChecks.Check(member, project.Method, demands, sagging), demands);
+    }
+
+    /// <summary>
+    /// A member with an end that is not held well enough. If it is too weak even with a held end, that is all there is to say. If it is only
+    /// too weak without any hold there, nothing is proven either way, for a hold that is too soft still helps.
+    /// </summary>
+    private static MemberCheck Doubt(MemberCheck held, MemberCheck loose)
+    {
+        Check[] worse = [.. loose.Checks.Where(c => c.Outcome is Outcome.Failed or Outcome.NotChecked && held.Checks.Any(h => (h.Name, h.Clause, h.Outcome) == (c.Name, c.Clause, Outcome.Passed)))];
+        return worse.Length == 0 ? held : held with
+        {
+            Checks =
+            [
+                .. held.Checks,
+                new("Hold of the ends", "Appendix 6", null, Outcome.NotChecked,
+                    $"what an end is joined to does not hold it well enough. The other results are for ends that are held. Going on beyond that end for as long again, the member would not pass: {string.Join(", ", worse.Select(c => FormattableString.Invariant($"{c.Name} {(c.Ratio is null ? "not checked" : $"{c.Ratio:0.00}")}")))}",
+                    null, null, default, null, "", 0, []),
+            ],
+        };
     }
 
     /// <summary>Lattices and other materials carry load but are not checked.</summary>

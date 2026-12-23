@@ -318,6 +318,13 @@ public class SupportTests
             double ridge = Math.Abs(service.Nodes[piece.Start].Translation.Z - service.Nodes[piece.End].Translation.Z);
             Assert.InRange(sag.Demand!.Value, ridge, 1.3 * ridge);
             Assert.True(ridge > 0.01, $"the ridge sags by {ridge} m");
+
+            // Nothing holds the ridge sideways either. With a held ridge the rafter is strong enough, over twice its length it is not.
+            Check twisting = Twisting(Of(study, rafter));
+            Assert.Equal(Outcome.Passed, twisting.Outcome);
+            Check end = Assert.Single(Of(study, rafter).Checks, c => c.Name == "Hold of the ends");
+            Assert.Equal((Outcome.NotChecked, null), (end.Outcome, end.Ratio));
+            Assert.Contains("Lateral-torsional buckling 2.3", end.Reason, StringComparison.Ordinal);
         }
     }
 

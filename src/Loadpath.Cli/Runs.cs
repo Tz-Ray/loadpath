@@ -63,9 +63,12 @@ internal sealed record Run(string Id, PhysicalMember Source, IReadOnlyList<Membe
     public double LengthAlongZ { get; init; }
 
     /// <summary>
-    /// The part of the run that exists. Where an end is joined to something that does not stay in place, the run goes on beyond it in
-    /// mirror image, as if that end were the middle of a longer member.
+    /// If an end is joined to something that does not stay in place: the same run going on beyond it in mirror image, as if that end were
+    /// the middle of a longer member. The truth is somewhere between this and an end that is held.
     /// </summary>
+    public Run? Mirror { get; init; }
+
+    /// <summary>The part of the run that exists: all of it, unless this is the mirror image of another.</summary>
     public (double From, double To) Real { get; init; }
 
     public bool Mirrored => Real.To - Real.From < (1 - Slack) * Length;
@@ -197,7 +200,9 @@ internal static class Runs
                 }
                 foreach (var part in line.Links.Take(end).Skip(start).GroupBy(k => k.Piece.Source!))
                 {
-                    yield return Stretch(line, found, start, end, physical[part.Key], [.. part]);
+                    Run run = Stretch(line, found, start, end, physical[part.Key], [.. part], mirrored: false);
+                    Run longer = Stretch(line, found, start, end, physical[part.Key], [.. part], mirrored: true);
+                    yield return longer.Mirrored ? run with { Mirror = longer } : run;
                 }
                 start = end;
             }
@@ -206,11 +211,11 @@ internal static class Runs
         // Held in every way that counts for a beam or for a column.
         static bool Whole(Line line, Hold h) => h.Side && h.Rise && (h.Firm || !line.Lies);
 
-        Run Stretch(Line line, Judgement found, int start, int end, PhysicalMember source, Link[] own)
+        Run Stretch(Line line, Judgement found, int start, int end, PhysicalMember source, Link[] own, bool mirrored)
         {
             Hold[] holds = found.Holds;
-            // An end that does not stay in place counts as the middle of a longer member: see Run.Real.
-            double before = Beyond(start, 1), after = Beyond(end, -1);
+            // An end that does not stay in place counts as the middle of a longer member.
+            double before = mirrored ? Beyond(start, 1) : 0, after = mirrored ? Beyond(end, -1) : 0;
             double length = before + line.At[end] - line.At[start] + after;
             bool back = own[0].Turned;
             (Vec3 x, Vec3 y, Vec3 z) = Axes(own[0].Piece);
@@ -340,7 +345,7 @@ internal static class Runs
                 if (line.Lies && holds[i].Joined && !holds[i].Firm)
                 {
                     yield return new(Severity.Warning, "end-not-held", Member(i), FormattableString.Invariant(
-                        $"What {Called(i)} is joined to at {Where(i)} neither keeps it in place sideways nor from rolling over. It is checked as if it went on beyond that end for as long again."));
+                        $"What {Called(i)} is joined to at {Where(i)} neither keeps it in place sideways nor from rolling over. Its results are for an end that is held. They only count if it also passes as if it went on beyond that end for as long again."));
                 }
             }
             int[] idle = [.. Enumerable.Range(1, holds.Length - 2).Where(i => holds[i].Joined && !(line.Lies ? holds[i].Firm : holds[i].Side && holds[i].Rise))];

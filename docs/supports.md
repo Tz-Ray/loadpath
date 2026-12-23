@@ -90,8 +90,10 @@ under axial compression N alone counts where twist is prevented, otherwise N and
 A floor that lies on a beam all along holds its *top* flange only. This is used if no combination puts the bottom flange in
 compression (`floorsHoldBeams`). A splice on a floor plate is no joint for a beam, or its length would depend on the drawing after all.
 
-If an *end* of a line is joined to something that holds neither the flange nor the section against twist, the member is checked as if
-it went on beyond that end in mirror image, with Cb = 1, and a warning says so.
+If an *end* of a line is joined to something that holds neither the flange nor the section against twist, a warning says so, and the
+member is checked twice: with that end held, and as if it went on beyond it in mirror image, with Cb = 1. The truth is in between, for
+a hold that is too soft still helps. So if the first fails, the member fails. If only the second does, the member counts as not checked,
+and the reason names the ratio.
 
 ## 3. What holds a beam up
 

@@ -23,6 +23,6 @@ Equilibrium must hold for every model solved. Results that cannot be verified ar
 2. Sparse solver, scaling measurements, modal and buckling analysis.
 3. IFC import with a connectivity report.
 4. Steel member checks, load combinations, and an Excel calculation report with live formulas.
-5. A viewer for deflected shapes and utilisation.
+5. A viewer for joints, forces, deflected shapes and utilisation.
 
 **Not a goal.** Replacing a licensed engineer or commercial software. Nothing here is a sealed design.

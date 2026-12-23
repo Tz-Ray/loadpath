@@ -416,7 +416,9 @@ internal sealed class Study
             BucklingMode mode = analysis.Buckling(combination, 1)[0];
             string piece = mode.Shape.Members.MaxBy(m => m.Value.Max(v => v.Length)).Key;
             string source = model.Members.First(m => m.Id == piece).Source!;
-            return FormattableString.Invariant($"{building.Members.First(m => m.Id == source).Name} goes first, at {mode.Factor:0.00} times these loads. ");
+            // The factor goes with the forces before the frame has moved. If they grow as it does, it gives way earlier.
+            string growing = mode.Factor > 1 ? ", but they grow as the frame moves" : "";
+            return FormattableString.Invariant($"{building.Members.First(m => m.Id == source).Name} gives way first: at {mode.Factor:0.00} times the forces of the frame before it moves{growing}. ");
         }
         catch (FrameException)
         {

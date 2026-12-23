@@ -50,5 +50,8 @@ the program looks at how it moves and makes rigid the joints that turn most. Eac
 even that is not enough, it adds an imaginary prop, tells you the force in it, and counts the building as not passed.
 "pinned" and "rigid" are never changed.
 
-**Grades.** Common names such as `A992`, `S355` or `345 MPa` are recognised. A member whose grade nobody states is taken as
-S235, the weakest common one, with a warning. Members of concrete and timber carry load, but are not checked.
+**Grades.** Common names such as `A992`, `S355` or `345 MPa` are recognised. For standards with several grades the name has to say
+which: `A572 Gr. 50`, `A913 Grade 65`, `A500 Grade B`, `A53 Grade B`. For A500 it also matters whether a tube is round. Where the name
+leaves room, as `A572` alone does, the weakest grade that fits is taken, with a warning; a name that says nothing is taken as S235, the
+weakest common grade. `init` leaves `fyMPa` out for these, and says so. Members of concrete and timber carry load, but are not
+checked, so a building with some of them is never counted as passed.

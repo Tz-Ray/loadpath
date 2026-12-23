@@ -103,8 +103,13 @@ internal static class Program
                 throw new UserException($"{projectFile} exists already and is not overwritten");
             }
             OutputFile.Check([file], [projectFile]);
-            OutputFile.Write(projectFile, s => s.Write(Encoding.UTF8.GetBytes(Draft(Read(file, progress)).Write())));
+            Project draft = Draft(Read(file, progress));
+            OutputFile.Write(projectFile, s => s.Write(Encoding.UTF8.GetBytes(draft.Write())));
             output.WriteLine($"Wrote {projectFile}. Check the loads and materials in it.");
+            foreach (ProjectMaterial unknown in draft.Materials.Where(m => m.Kind == MaterialKind.Steel && m.FyMPa is null))
+            {
+                output.WriteLine($"The name \"{unknown.Match}\" alone does not say how strong it is. Add its \"fyMPa\" and \"fuMPa\".");
+            }
             return Fine;
         }
         OutputFile.Check([file, projectFile], [options.GetValueOrDefault("--report"), options.GetValueOrDefault("--viewer")]);
@@ -152,8 +157,11 @@ internal static class Program
         static string Clean(string text) => text.ReplaceLineEndings(" ").Replace('\t', ' ');
     }
 
-    /// <summary>A project file with the usual assumptions, and every material of the building spelled out.</summary>
-    private static Project Draft(PhysicalModel building)
+    /// <summary>
+    /// A project file with the usual assumptions, and every material of the building spelled out. Strengths that are only guessed, or
+    /// that differ from member to member, stay out of it, or the guess would come back as a fact.
+    /// </summary>
+    internal static Project Draft(PhysicalModel building)
     {
         Materials materials = new([]);
         return new Project
@@ -161,12 +169,17 @@ internal static class Program
             Title = Path.GetFileNameWithoutExtension(building.Source),
             Materials =
             [
-                .. building.Members.Select(m => m.Material).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().Order(StringComparer.Ordinal).Select(name =>
+                // The first match counts, so a name that is part of another has to come after it.
+                .. building.Members.Where(m => !string.IsNullOrWhiteSpace(m.Material)).GroupBy(m => m.Material!.Trim())
+                    .OrderByDescending(g => g.Key.Length).ThenBy(g => g.Key, StringComparer.Ordinal).Select(group =>
                 {
-                    MaterialChoice m = materials.Of(name);
-                    return new ProjectMaterial(name!)
+                    MaterialChoice[] all = [.. group.Select(m => materials.Of(m.Material, m.Shape)).Distinct()];
+                    MaterialChoice m = all[0];
+                    bool known = all.Length == 1 && !m.Guessed;
+                    return new ProjectMaterial(group.Key)
                     {
-                        Kind = m.Kind, FyMPa = Known(m.Material.Fy), FuMPa = Known(m.Material.Fu), StiffnessGPa = m.Material.E / 1e9, DensityKgPerM3 = m.Material.Density,
+                        Kind = m.Kind, FyMPa = known ? Known(m.Material.Fy) : null, FuMPa = known ? Known(m.Material.Fu) : null,
+                        StiffnessGPa = m.Material.E / 1e9, DensityKgPerM3 = m.Material.Density,
                     };
                 }),
             ],

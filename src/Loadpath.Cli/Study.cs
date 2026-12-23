@@ -165,7 +165,7 @@ internal sealed class Study
 
     private (Section, Material) Properties(PhysicalMember member)
     {
-        MaterialChoice choice = materials.Of(member.Material);
+        MaterialChoice choice = materials.Of(member.Material, member.Shape);
         madeOf[member.Id] = choice;
         string name = SectionNames.Of(member);
         if (member.OpenworkArea is double area)
@@ -559,15 +559,15 @@ internal sealed class Study
             notes.Add("A floor is taken to hold the top flange of the beams under it against moving sideways, but only for beams whose bottom flange is never in compression.");
         }
         notes.Add(FormattableString.Invariant($"The effective net area at connections is taken as {project.Design.NetAreaRatio:0.##} of the gross area. Connections themselves are not checked."));
-        foreach (IGrouping<string, MaterialChoice> group in madeOf.Values.Distinct().GroupBy(m => m.Material.Name))
+        // One name can have several strengths, as round and square tubes do.
+        foreach (MaterialChoice m in madeOf.Values.Distinct().OrderBy(m => m.Material.Name, StringComparer.Ordinal))
         {
-            MaterialChoice m = group.First();
             int count = madeOf.Values.Count(v => v == m);
             string strength = m.Kind == MaterialKind.Steel ? FormattableString.Invariant($", yields at {m.Material.Fy / 1e6:0} MPa") : ", analysed with its full section but not checked";
-            notes.Add(FormattableString.Invariant($"{group.Key} ({count} members): {m.Kind.ToString().ToLowerInvariant()}, E = {m.Material.E / 1e9:0.#} GPa, {m.Material.Density:0} kg/m³{strength}."));
-            if (m.Guessed)
+            notes.Add(FormattableString.Invariant($"{m.Material.Name} ({count} members): {m.Kind.ToString().ToLowerInvariant()}, E = {m.Material.E / 1e9:0.#} GPa, {m.Material.Density:0} kg/m³{strength}."));
+            if (m.Guess is string guess)
             {
-                findings.Add(new(Severity.Warning, "strength-guessed", "", $"Nothing says how strong \"{group.Key}\" is ({count} members). It is taken as S235, the weakest common grade. Give its strength in the project file."));
+                findings.Add(new(Severity.Warning, "strength-guessed", "", FormattableString.Invariant($"The name \"{m.Material.Name}\" does not say for certain how strong it is ({count} members). It is taken as {guess}, which yields at {m.Material.Fy / 1e6:0} MPa. Give its strength in the project file.")));
             }
         }
         if (openwork.Count > 0)

@@ -140,14 +140,13 @@ public sealed class ProgramTests : IDisposable
             """);
         Assert.Equal(project.Write(), Project.Parse(project.Write()).Write());
         Assert.Equal(JointChoice.Rigid, project.Joints.BeamToColumn);
-        MaterialChoice m = new Materials(project.Materials).Of("Mystery metal");
+        MaterialChoice m = new Materials(project.Materials).Of("Mystery metal", Ipe);
         Assert.Equal((300e6, 205e9, false), (m.Material.Fy, m.Material.E, m.Guessed));
     }
 
     [Theory]
     [InlineData("Metal - Steel - 345 MPa", "Steel", 345, 450)]
     [InlineData("ASTM A992", "Steel", 345, 450)]
-    [InlineData("Steel ASTM A500, Grade B", "Steel", 317, 400)]
     [InlineData("S355JR", "Steel", 355, 490)]
     [InlineData("S 275", "Steel", 235, 360)] // not recognised, so the weakest
     [InlineData("Concrete, Cast-in-Place - 35 MPa", "Concrete", 0, 0)]
@@ -157,11 +156,70 @@ public sealed class ProgramTests : IDisposable
     [InlineData(null, "Steel", 235, 360)]
     public void Materials_from_their_names(string? name, string kind, double fy, double fu)
     {
-        MaterialChoice choice = new Materials([]).Of(name);
+        MaterialChoice choice = new Materials([]).Of(name, Ipe);
         Assert.Equal(kind, choice.Kind.ToString());
         Assert.Equal((fy * 1e6, fu * 1e6), (choice.Material.Fy, choice.Material.Fu));
         Assert.Equal(fy == 235, choice.Guessed);
     }
+
+    /// <summary>Standards with several grades: the grade decides, and for A500 also whether the tube is round.</summary>
+    [Theory]
+    [InlineData("ASTM A572 Gr. 42", "I", 290, 415, false)]
+    [InlineData("ASTM A572 Gr. 50", "I", 345, 450, false)]
+    [InlineData("ASTM A572/A572M-15 Grade 55", "I", 380, 485, false)]
+    [InlineData("A572Gr.60", "I", 415, 520, false)]
+    [InlineData("Steel, A572-65", "I", 450, 550, false)]
+    [InlineData("A572 Grade 345", "I", 345, 450, false)]
+    [InlineData("A572 Gr 50 (345 MPa)", "I", 345, 450, false)]
+    [InlineData("A572 - 380 MPa", "I", 380, 485, false)]
+    [InlineData("ASTM A572", "I", 290, 415, true)]
+    [InlineData("ASTM A572 Gr. 70", "I", 290, 415, true)] // no such grade
+    [InlineData("A572 42/50", "I", 290, 415, true)]
+    [InlineData("ASTM A913 Grade 65", "I", 450, 550, false)]
+    [InlineData("ASTM A913", "I", 345, 450, true)]
+    [InlineData("Steel ASTM A500, Grade B", "round", 290, 400, false)]
+    [InlineData("Steel ASTM A500, Grade B", "square", 315, 400, false)]
+    [InlineData("A500 Gr. C", "round", 315, 425, false)]
+    [InlineData("ASTM A500 GR.C", "square", 345, 425, false)]
+    [InlineData("A500-B", "round", 290, 400, false)]
+    [InlineData("A500 Grade A", "round", 230, 310, false)]
+    [InlineData("A500 Grade D", "square", 250, 400, false)]
+    [InlineData("ASTM A500", "square", 250, 310, true)] // Grade D yields first, Grade A breaks first
+    [InlineData("ASTM A500", "round", 230, 310, true)]
+    [InlineData("A500 Gr. B/C", "square", 315, 400, true)]
+    [InlineData("A500 Grade B", "I", 290, 400, true)] // neither round nor square
+    [InlineData("ASTM A53 Grade B", "round", 240, 415, false)]
+    [InlineData("ASTM A53", "round", 205, 330, true)]
+    [InlineData("ASTM A36", "I", 250, 400, false)]
+    [InlineData("ASTM A1085", "square", 345, 450, false)]
+    public void Grades_within_a_standard(string name, string shape, double fy, double fu, bool guessed)
+    {
+        SectionShape section = shape switch { "round" => Round, "square" => Square, _ => Ipe };
+        MaterialChoice choice = new Materials([]).Of(name, section);
+        Assert.Equal((fy, fu, guessed), (choice.Material.Fy / 1e6, choice.Material.Fu / 1e6, choice.Guessed));
+    }
+
+    /// <summary>A project file that <c>init</c> wrote must not turn a guess into a fact, nor one material into another.</summary>
+    [Fact]
+    public void Drafts_leave_out_what_nobody_knows()
+    {
+        string file = Path.Combine(folder, "portal.ifc"), project = Path.Combine(folder, "portal.project.json");
+        string portal = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "portal.ifc"));
+        File.WriteAllText(file, portal.Replace("IFCMATERIAL('S355'", "IFCMATERIAL('Steel'", StringComparison.Ordinal));
+        Assert.Contains("fyMPa", Run("init", file).Output, StringComparison.Ordinal);
+        ProjectMaterial steel = Assert.Single(Project.Read(project).Materials);
+        Assert.Equal(("Steel", null, null), (steel.Match, steel.FyMPa, steel.FuMPa));
+
+        PhysicalMember[] members = [Of("A500", Round), Of("A500", Square), Of("A500 Gr. B", Round), Of("A500 Gr. B", Square), Of("A992", Round)];
+        Project draft = Program.Draft(new("x.ifc", "IFC4", members, members.Length, []));
+        Assert.All(members, m => Assert.Equal(new Materials([]).Of(m.Material, m.Shape).Material, new Materials(draft.Materials).Of(m.Material, m.Shape).Material));
+        Assert.Equal(345, draft.Materials.Single(m => m.Match == "A992").FyMPa);
+
+        static PhysicalMember Of(string material, SectionShape shape) =>
+            new($"{material} {shape}", material, MemberRole.Beam, Vec3.Zero, Vec3.UnitX, Vec3.UnitZ, shape, material, null, null, null, []);
+    }
+
+    private static readonly SectionShape Ipe = new IShape(0.3, 0.15, 0.0071, 0.0107, 0.015), Round = new PipeShape(0.1143, 0.005), Square = new BoxShape(0.1, 0.1, 0.006, 0.009);
 
     [Theory]
     [InlineData("M_W-Wide Flange:W460X60:W460X60:242236", "W460X60")]

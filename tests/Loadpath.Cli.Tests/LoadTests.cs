@@ -74,8 +74,10 @@ public class LoadTests
     [Fact]
     public void A_roof_without_a_load_does_not_pass()
     {
-        Assert.True(Study.Run(Box(), Usual).AllPassed);
-        StudyResult study = Study.Run(Box("G0/8", "G6/8", "S/8"), Usual);
+        // Rigid floors would hide the axial force of the beams, and then nothing passes.
+        Project project = Usual with { Loads = Usual.Loads with { RigidFloors = false } };
+        Assert.True(Study.Run(Box(), project).AllPassed);
+        StudyResult study = Study.Run(Box("G0/8", "G6/8", "S/8"), project);
         Near(2400 * 36, Reaction(study, "L").Z);
         Near(-1000 * 36, Reaction(study, "WX").X);
         Near(-1000 * 36, Reaction(study, "WY").Y);

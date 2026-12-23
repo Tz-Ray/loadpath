@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Loadpath.Model/Loadpath.Model.csproj" />
+  </ItemGroup>
+</Project>

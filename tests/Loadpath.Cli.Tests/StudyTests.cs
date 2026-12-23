@@ -288,6 +288,43 @@ public class StudyTests
         Assert.Contains($"Members checked: {study.Building.Members.Count} passed, 0 failed, 0 not fully checked; 0 not checked at all", text.ToString(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A beam that leads from a frame into the air, with another hung from its end. Whether the solver notices that this is loose is
+    /// decided by the last digits, which differ between the frame as it is and the softened one. At these angles only the second was found loose.
+    /// </summary>
+    [Fact]
+    public void A_frame_that_only_seems_to_stand_is_not_a_crash()
+    {
+        foreach (double angle in new[] { 0.05, 0.65, 0.7, 0.75, 2, 2.35, 2.45 })
+        {
+            Vec3 across = At(0, 1, 0);
+            PhysicalModel mast = new("mast.ifc", "IFC4",
+            [
+                Of("C1", MemberRole.Column, At(0, 0, 0), At(0, 0, 4), across, Heavy), Of("C2", MemberRole.Column, At(0, 5, 0), At(0, 5, 4), across, Heavy),
+                Of("E", MemberRole.Beam, At(0, 0, 4), At(0, 5, 4), Vec3.UnitZ, Light), Of("G", MemberRole.Beam, At(0, 0, 4), At(6, 0, 5), Vec3.UnitZ, Deep),
+                Of("F", MemberRole.Beam, At(6, 0, 5), At(6, 5, 5), Vec3.UnitZ, Light),
+            ], 5, []);
+            StudyResult study = Study.Run(mast, new() { Joints = new() { BeamToColumn = JointChoice.Pinned, BeamToBeam = JointChoice.Pinned, ColumnBase = JointChoice.Rigid } });
+            Assert.False(study.AllPassed);
+            Assert.Contains(study.Findings, f => f.Severity == Severity.Error);
+
+            Vec3 At(double x, double y, double z) => new(Math.Cos(angle) * x - Math.Sin(angle) * y, Math.Sin(angle) * x + Math.Cos(angle) * y, z);
+        }
+
+        static PhysicalMember Of(string id, MemberRole role, Vec3 from, Vec3 to, Vec3 up, SectionShape shape) =>
+            new(id, id, role, from, to, up, shape, "S355", null, null, null, []);
+    }
+
+    /// <summary>Ten metres drawn as ten and read as millimetres: everything lies within the reach of one joint, or is thinner than a hair.</summary>
+    [Fact]
+    public void Trouble_in_the_analysis_is_explained()
+    {
+        PhysicalModel house = House();
+        PhysicalModel tiny = house with { Members = [.. house.Members.Select(m => m with { Start = 0.001 * m.Start, End = 0.001 * m.End })] };
+        UserException e = Assert.Throws<UserException>(() => Study.Run(tiny, Plain));
+        Assert.Contains("unit", e.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Pictures_need_fewer_stations_but_no_other_numbers()
     {

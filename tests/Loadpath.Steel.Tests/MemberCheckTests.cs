@@ -254,6 +254,20 @@ public class MemberCheckTests
         Assert.Equal((false, true), (Remarked("D1", 299, 1000), Remarked("D1", 301, 1000)));
     }
 
+    /// <summary>Where a member is analysed in pieces, one can end a rounding error beyond the start of the next.</summary>
+    [Fact]
+    public void Stations_may_step_back_by_a_rounding_error()
+    {
+        InnerForces forces = new(0, 0, 0, 0, 30e3, 0);
+        double[] places = [0, 1, 1 - 2.2e-16, Length];
+        Demand stepping = new("stepping", [.. places.Select(at => new Station(at, forces, default))]);
+        Demand even = new("even", [.. new[] { 0, 1, Length }.Select(at => new Station(at, forces, default))]);
+        Assert.Equal(Lrfd(Beam, even).Governing!.Ratio, Lrfd(Beam, stepping).Governing!.Ratio);
+
+        Demand mixedUp = new("mixed up", [.. new[] { 0, 2, 1, Length }.Select(at => new Station(at, forces, default))]);
+        Assert.Throws<ArgumentException>(() => Lrfd(Beam, mixedUp));
+    }
+
     [Fact]
     public void Input_that_makes_no_sense_is_refused()
     {

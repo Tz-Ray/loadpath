@@ -49,7 +49,7 @@ public static class SteelChecks
             IReadOnlyList<Station> stations = demand.Stations;
             double slack = 1e-6 * member.Length;
             Require(stations.Count >= 2 && Math.Abs(stations[0].At) <= slack && Math.Abs(stations[^1].At - member.Length) <= slack
-                && stations.Zip(stations.Skip(1)).All(pair => pair.First.At <= pair.Second.At),
+                && stations.Zip(stations.Skip(1)).All(pair => pair.First.At <= pair.Second.At + slack),
                 $"the stations of {demand.Name} do not run from the start of the member to its end");
             Require(stations.All(s => double.IsFinite(s.Forces.N + s.Forces.Vy + s.Forces.Vz + s.Forces.T + s.Forces.My + s.Forces.Mz
                 + s.Displacement.X + s.Displacement.Y + s.Displacement.Z)), $"the forces of {demand.Name} are not all numbers");

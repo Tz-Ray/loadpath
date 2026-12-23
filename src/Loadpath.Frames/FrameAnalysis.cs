@@ -129,7 +129,7 @@ public sealed class FrameAnalysis
         (double, LoadVector)[] parts = Parts(combination);
         double[] tension = Tension(Solve(factors, Sum(parts)), parts, null);
         SparseSymmetric geometric = Geometric(tension, -1);
-        EigenPair[] pairs = EigenSolver.Smallest(factors, geometric, count, v => Below(geometric, v));
+        EigenPair[] pairs = Smallest(geometric, count);
         return [.. pairs.Select(p => new BucklingMode(p.Value, Shape(p.Vector)))];
     }
 
@@ -154,7 +154,7 @@ public sealed class FrameAnalysis
                 sum.Add(i, j, value);
             }
         });
-        EigenPair[] pairs = EigenSolver.Smallest(factors, mass, count, v => Below(mass, v));
+        EigenPair[] pairs = Smallest(mass, count);
 
         // What it takes to push the whole structure, supports included, along X, Y and Z.
         double[][] rigid = [.. new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ }.Select(Rigid)];
@@ -400,16 +400,29 @@ public sealed class FrameAnalysis
     private int Below(SparseSymmetric a, double value)
     {
         // Right on an eigenvalue the matrix is singular. A hair further it is not.
-        for (int i = 0; ; i++)
+        for (int i = 0; i < 6; i++)
         {
             try
             {
                 return Factorization.Of(stiffness.Plus(-value, a), factors.Symbolic).NegativeCount;
             }
-            catch (SingularMatrixException) when (i < 5)
+            catch (SingularMatrixException)
             {
                 value *= 1 + 1e-9;
             }
+        }
+        throw new FrameException(FrameProblem.NotConverged, "the modes lie too close together to be counted");
+    }
+
+    private EigenPair[] Smallest(SparseSymmetric a, int count)
+    {
+        try
+        {
+            return EigenSolver.Smallest(factors, a, count, v => Below(a, v));
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new FrameException(FrameProblem.NotConverged, e.Message);
         }
     }
 

@@ -41,6 +41,36 @@ public sealed class ProgramTests : IDisposable
     [InlineData("fly", "a.ifc")]
     public void Refuses_what_it_does_not_understand(params string[] args) => Assert.Throws<UserException>(() => Run(args));
 
+    [Fact]
+    public void A_wrong_unit_is_named_as_the_likely_cause()
+    {
+        string file = Path.Combine(folder, "tiny.ifc");
+        string portal = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "portal.ifc"));
+        string tiny = portal.Replace(".LENGTHUNIT.,.MILLI.", ".LENGTHUNIT.,.MICRO.", StringComparison.Ordinal); // as if metres were taken for millimetres
+        Assert.NotEqual(portal, tiny);
+        File.WriteAllText(file, tiny);
+        UserException e = Assert.Throws<UserException>(() => Run("check", file));
+        Assert.Contains("unit", e.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>What nobody foresaw is told apart from a building that failed and from input that was refused.</summary>
+    [Fact]
+    public void A_mistake_in_the_program_has_an_exit_status_of_its_own()
+    {
+        using StringWriter errors = new();
+        Assert.Equal(2, Program.Guard(() => throw new UserException("no such file"), errors));
+        Assert.Equal($"loadpath: no such file{Environment.NewLine}", errors.ToString());
+
+        errors.GetStringBuilder().Clear();
+        Assert.Equal(3, Program.Guard(() => throw new AggregateException(new KeyNotFoundException("node N7")), errors));
+        string text = errors.ToString();
+        Assert.Contains("mistake in the program", text, StringComparison.Ordinal);
+        Assert.Contains("KeyNotFoundException: node N7", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(".cs", text, StringComparison.Ordinal); // no places on the machine where it was built
+        Assert.Equal(0, Program.Guard(() => 0, errors));
+        Assert.Contains("3 if", Run("help").Output, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("""{ "loads": { "floorDead": 3 } }""")] // the unit is part of the name
     [InlineData("""{ "loads": { "floorDeadKPa": 3500 } }""")]

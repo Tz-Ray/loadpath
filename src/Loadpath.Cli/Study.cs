@@ -70,8 +70,22 @@ internal sealed class Study
         materials = new Materials(project.Materials);
     }
 
-    public static StudyResult Run(PhysicalModel building, Project project, Action<string>? progress = null) =>
-        new Study(building, project, progress ?? (_ => { })).Run();
+    /// <exception cref="UserException">The building cannot be analysed. The message says what to look at.</exception>
+    public static StudyResult Run(PhysicalModel building, Project project, Action<string>? progress = null)
+    {
+        try
+        {
+            return new Study(building, project, progress ?? (_ => { })).Run();
+        }
+        catch (FrameException e)
+        {
+            throw Advice.For(e, building);
+        }
+        catch (AggregateException e) when (e.Flatten().InnerExceptions is [FrameException first, ..]) // from work done in parallel
+        {
+            throw Advice.For(first, building);
+        }
+    }
 
     /// <summary>Only reads and joins: what the connectivity report needs.</summary>
     public static JoinedModel Join(PhysicalModel building, Project project) =>
@@ -79,7 +93,7 @@ internal sealed class Study
 
     private StudyResult Run()
     {
-        (JoinedModel joined, LoadedFrame loaded, FrameAnalysis stiff) = MakeStable();
+        (JoinedModel joined, LoadedFrame loaded, FrameAnalysis stiff, FrameAnalysis soft) = MakeStable();
         AnalysisModel model = loaded.Model;
         Step($"{model.Nodes.Count} nodes, {model.Members.Count} pieces, {stiff.Unknowns} unknowns, {model.Cases.Count} load cases, {model.Combinations.Count} combinations");
 
@@ -87,7 +101,7 @@ internal sealed class Study
         Step("first-order analysis");
 
         Combination[] strength = [.. model.Combinations.Where(c => !IsService(c.Name))];
-        AnalysisResult[] second = SecondOrder(model, strength, out List<string> unstable);
+        AnalysisResult[] second = SecondOrder(soft, model, strength, out List<string> unstable);
         results.AddRange(second);
         ReportProps(model, second);
         Step("second-order analysis");
@@ -175,7 +189,8 @@ internal sealed class Study
     /// Where a part could then move freely, or would buckle under its loads, the joints of that part become rigid and a finding
     /// says so. A structure that falls over even so is left out.
     /// </summary>
-    private (JoinedModel, LoadedFrame, FrameAnalysis) MakeStable()
+    /// <returns>Also the analysis of the frame as it is, and of the softer one that strength is checked with.</returns>
+    private (JoinedModel, LoadedFrame, FrameAnalysis, FrameAnalysis) MakeStable()
     {
         JoinedModel joined = Join();
         Step($"{building.Members.Count} members joined into {joined.Structures.Count(s => s.Bases > 0)} structures");
@@ -187,7 +202,7 @@ internal sealed class Study
             if (standing.Length == 0)
             {
                 string why = findings.LastOrDefault(f => f.Severity == Severity.Error)?.Message ?? "none of its members reaches the ground";
-                throw new UserException($"nothing in this building can be analysed: {why}");
+                throw new UserException($"nothing in this building can be analysed: {why}{(Advice.Units(building) is string units ? $". {units}" : "")}");
             }
             HashSet<string> nodes = [.. standing.SelectMany(s => s.Nodes)];
             AnalysisModel frame = new([.. joined.Nodes.Where(n => nodes.Contains(n.Id))], [.. joined.Members.Where(m => nodes.Contains(m.Start))], [], [])
@@ -205,7 +220,8 @@ internal sealed class Study
                 }
                 else if (!weak.Select(PropFor).ToArray().Any(AddProp))
                 {
-                    return (joined, loaded, analysis);
+                    // Where a frame only just holds, the softer one may not. That has to come out here, where something can be done.
+                    return (joined, loaded, analysis, new FrameAnalysis(Soften(loaded.Model)));
                 }
             }
             catch (FrameException e) when (e.Problem == FrameProblem.Mechanism)
@@ -376,17 +392,14 @@ internal sealed class Study
     /// The direct analysis method of chapter C: softened stiffness, loads on the deflected structure, and for ASD 1.6 times the
     /// loads with the results divided by 1.6 again.
     /// </summary>
-    private AnalysisResult[] SecondOrder(AnalysisModel model, Combination[] strength, out List<string> unstable)
+    /// <param name="analysis">Of the softened model.</param>
+    private AnalysisResult[] SecondOrder(FrameAnalysis analysis, AnalysisModel model, Combination[] strength, out List<string> unstable)
     {
         double alpha = project.Method == DesignMethod.Asd ? 1.6 : 1;
-        Dictionary<Material, Material> soft = model.Members.Select(m => m.Material).Distinct()
-            .ToDictionary(m => m, m => m with { E = Softened * m.E, G = Softened * m.G });
-        AnalysisModel softened = model with
+        AnalysisModel softened = Soften(model) with
         {
-            Members = [.. model.Members.Select(m => m with { Material = soft[m.Material] })],
             Combinations = [.. strength.Select(c => c with { Factors = c.Factors.ToDictionary(f => f.Key, f => alpha * f.Value) })],
         };
-        FrameAnalysis analysis = new(softened);
         AnalysisResult?[] results = new AnalysisResult?[strength.Length];
         string?[] failures = new string?[strength.Length];
         Parallel.For(0, strength.Length, i =>
@@ -406,6 +419,13 @@ internal sealed class Study
             findings.Add(new(Severity.Error, "unstable", "", $"The structure is unstable under {Listed(unstable)}: {failures.First(f => f is not null)}. {Weakest(analysis, softened, softened.Combinations[Array.FindIndex(failures, f => f is not null)])}The member checks leave these combinations out, so a member that passes them is not proven safe."));
         }
         return [.. results.OfType<AnalysisResult>()];
+    }
+
+    private static AnalysisModel Soften(AnalysisModel model)
+    {
+        Dictionary<Material, Material> soft = model.Members.Select(m => m.Material).Distinct()
+            .ToDictionary(m => m, m => m with { E = Softened * m.E, G = Softened * m.G });
+        return model with { Members = [.. model.Members.Select(m => m with { Material = soft[m.Material] })] };
     }
 
     /// <summary>Names the member that gives way first, as a sentence, or says nothing if that cannot be found out.</summary>
@@ -445,21 +465,36 @@ internal sealed class Study
         AnalysisResult[] service = [.. all.Where(r => IsService(r.Name))];
         HashSet<string> names = [.. service.Select(r => r.Name)];
         Run[] steel = [.. runs.Where(r => madeOf[r.Source.Id].Kind == MaterialKind.Steel && !openwork.Contains(r.Source.Id))];
-        MemberCheck[] checks = new MemberCheck[steel.Length];
+        MemberCheck?[] checks = new MemberCheck?[steel.Length];
+        string?[] refused = new string?[steel.Length];
         bool[] soft = new bool[steel.Length];
         Parallel.For(0, steel.Length, i =>
         {
             Run run = steel[i];
             Demand[] demands = [.. strength.Select(r => new Demand(r.Name, run.Stations(r)))];
-            checks[i] = SteelChecks.Check(Describe(run, demands, names), project.Method, demands, [.. service.Select(r => new Demand(r.Name, run.Stations(r)))]);
+            try
+            {
+                checks[i] = SteelChecks.Check(Describe(run, demands, names), project.Method, demands, [.. service.Select(r => new Demand(r.Name, run.Stations(r)))]);
+            }
+            catch (ArgumentException e)
+            {
+                refused[i] = e.Message;
+            }
             double squeeze = -demands.Min(d => d.Stations.Min(s => s.Forces.N)) * (project.Method == DesignMethod.Asd ? 1.6 : 1);
             soft[i] = squeeze > 0.5 * run.Pieces[0].Material.Fy * run.Pieces[0].Section.Area;
         });
-        foreach (Run run in steel.Where((_, i) => soft[i]))
+        for (int i = 0; i < steel.Length; i++)
         {
-            findings.Add(new(Severity.Warning, "tau-b", run.Source.Id, $"{run.Source.Name} carries more than half its yield load in compression. C2.3(b) asks for less bending stiffness there, which was not applied."));
+            if (refused[i] is string why)
+            {
+                findings.Add(new(Severity.Error, "check-refused", steel[i].Source.Id, $"{steel[i].Source.Name} was not checked: {why}."));
+            }
+            if (soft[i])
+            {
+                findings.Add(new(Severity.Warning, "tau-b", steel[i].Source.Id, $"{steel[i].Source.Name} carries more than half its yield load in compression. C2.3(b) asks for less bending stiffness there, which was not applied."));
+            }
         }
-        return [.. checks];
+        return [.. checks.OfType<MemberCheck>()];
     }
 
     /// <param name="service">Names of the service combinations.</param>

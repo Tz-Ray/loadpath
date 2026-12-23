@@ -12,6 +12,8 @@ internal sealed class MemberChecker
     /// <summary>Part of the yield strength in shear up to which torsion is neglected: a judgement, not a rule.</summary>
     private const double NegligibleTorsion = 0.01;
 
+    private const string TorsionClause = "H3.3";
+
     private readonly SteelMember _member;
     private readonly DesignMethod _method;
     private readonly Basis _basis;
@@ -242,12 +244,90 @@ internal sealed class MemberChecker
             return;
         }
 
-        double part = peak.Value * TorsionLever(_member.Section) / _member.Section.J / (0.6 * _member.Material.Fy);
-        string torque = $"torsion of up to {Unit.NewtonMetre.Format(peak.Value)}"
+        double perTorque = TorsionLever(_member.Section) / _member.Section.J / (0.6 * _member.Material.Fy);
+        double part = peak.Value * perTorque;
+        string torsion = $"torsion of up to {Unit.NewtonMetre.Format(peak.Value)}"
             + (double.IsFinite(part) ? $" stresses the section to about {Percent(part)} of yield in shear" : "");
-        _checks.Add((part <= NegligibleTorsion
-            ? NotRequired("Torsion", "H3", $"{torque}, which is neglected")
-            : Unchecked("Torsion", "H3", $"{torque}; it is not covered")) with { Combination = peak.Combination, At = peak.At });
+        if (part <= NegligibleTorsion)
+        {
+            _checks.Add(NotRequired("Torsion", "H3", $"{torsion}, which is neglected") with { Combination = peak.Combination, At = peak.At });
+        }
+        else if (TorsionNotCovered() is string reason)
+        {
+            _checks.Add(Unchecked("Torsion", "H3", $"{torsion}; {reason}") with { Combination = peak.Combination, At = peak.At });
+        }
+        else
+        {
+            Interaction worst = _strength
+                .Select(combination => (combination, torque: new Diagram(combination, f => f.T, 0, _member.Length)))
+                .Where(c => c.torque.Largest.Value * perTorque > NegligibleTorsion)
+                .SelectMany(c => _segments.Select(segment => Twisted(c.combination, c.torque, segment)))
+                .MaxBy(i => i.Ratio!.Value)!;
+            _checks.Add(Judged(worst, torsion));
+        }
+    }
+
+    /// <summary>The estimate can prove that a member holds, but not that it fails.</summary>
+    private static Check Judged(Interaction worst, string torsion)
+    {
+        Step ratio = worst.Ratio!;
+        if (!(ratio.Value <= 1))
+        {
+            string estimate = $"with the other forces an estimate on the safe side gives a ratio of {Unit.None.Format(ratio.Value)}";
+            Check open = Unchecked("Torsion", worst.Clause, $"{torsion}; {estimate}, which does not prove failure");
+            return open with { Combination = worst.Peak.Combination, At = worst.Peak.At };
+        }
+
+        // Stands among the classes, so that a report that follows changed numbers says "not checked" and not "failed" above 1.
+        Step proof = Let("proof", If(ratio.Formula <= 1, 1, 0), Unit.None, "1 if this proves the strength, 0 if it proves nothing");
+        return new Check("Torsion", worst.Clause, ratio.Equation, Outcome.Passed, "", ratio.Value, 1, Unit.None, ratio.Value,
+            worst.Peak.Combination, worst.Peak.At, Step.Trace([.. worst.States.SelectMany(s => s.Classes), proof, ratio]));
+    }
+
+    /// <summary>Why H3.3 cannot be judged for this section, or null if it can.</summary>
+    private string? TorsionNotCovered() => _rules.Torsion is null
+        ? _member.Section.Shape is IShape ? _compression.Value.Missing : "it is covered only for I-shapes"
+        : _bendingX.Value.Missing ?? _bendingY.Value.Missing ?? _compression.Value.Missing
+        ?? (_bendingX.Value.States[0].Classes.Any(c => c.Value == 3) ? "it is not covered for slender flanges or webs" : null);
+
+    /// <summary>H3.3 for one combination and segment. As in H1, only the moment about x is that of the segment.</summary>
+    private Interaction Twisted(Demand combination, Diagram torque, (double From, double To, Step Length) segment)
+    {
+        var diagram = new Diagram(combination, f => f.My, segment.From, segment.To);
+        LimitState twisting = _bendingX.Value.Twisting!(segment.Length, ShapeFactor(diagram));
+        LimitState[] aboutX = [.. _bendingX.Value.States, twisting];
+        IReadOnlyList<LimitState> aboutY = _bendingY.Value.States;
+        Buckling? bending = diagram.Largest.Value <= _noMoment ? null
+            : new(Given("Mrx", diagram.Largest.Value, Unit.NewtonMetre, "greatest moment in the segment"),
+                Least("Mcx", aboutX.Select(s => s.Available), "available strength in bending"), twisting.Elastic!);
+
+        Step? axial = Acting("Pr", f => f.N, Unit.Newton, _noForce, "greatest axial force");
+        IReadOnlyList<LimitState> column = Largest([combination], f => -f.N).Value > _noForce ? _compression.Value.States : [];
+        Buckling? compression = column.Count == 0 ? null
+            : new(axial!, Least("Pc", column.Select(s => s.Available), "available axial strength"),
+                Least("Fe", column.Select(s => s.Elastic!), "least elastic buckling stress"));
+
+        Step ratio = _rules.Torsion!.Ratio(
+            Given("Tr", torque.Largest.Value, Unit.NewtonMetre, "greatest torque"),
+            Math.Abs(torque.Mean) <= _noMoment ? null : Given("Tm", Math.Abs(torque.Mean), Unit.NewtonMetre, "mean torque over the length"),
+            axial, compression, bending,
+            Acting("Mry", f => f.Mz, Unit.NewtonMetre, _noMoment, "greatest moment about y"),
+            Least("Mcy", aboutY.Select(s => s.Available), "available strength in bending about y"),
+            Acting("Vrx", f => f.Vy, Unit.Newton, _noForce, "greatest shear along the flanges"),
+            Acting("Vry", f => f.Vz, Unit.Newton, _noForce, "greatest shear along the web"));
+        return new Interaction(ratio, [.. column, .. aboutX, .. aboutY], torque.Largest, TorsionClause, null);
+
+        Step? Acting(string symbol, Func<InnerForces, double> force, Unit unit, double nothing, string meaning)
+        {
+            double greatest = Largest([combination], f => Math.Abs(force(f))).Value;
+            return greatest > nothing ? Given(symbol, greatest, unit, meaning) : null;
+        }
+    }
+
+    private static Step Least(string symbol, IEnumerable<Step> of, string meaning)
+    {
+        Step[] all = [.. of];
+        return Let(symbol, all.Length == 1 ? all[0] : Min([.. all]), all[0].Unit, meaning);
     }
 
     /// <summary>
@@ -346,7 +426,7 @@ internal sealed class MemberChecker
                 states.AddRange(own);
                 string meaning = symbol == "rx" ? "greatest moment in the segment" : "greatest moment";
                 Expr part = Given($"M{symbol}", moment.Largest.Value, Unit.NewtonMetre, meaning)
-                    / Least($"Mc{symbol[1..]}", own, Unit.NewtonMetre, "available strength in bending");
+                    / Least($"Mc{symbol[1..]}", own.Select(state => state.Available), "available strength in bending");
                 sum = sum is null ? part : sum + part;
             }
 
@@ -354,16 +434,13 @@ internal sealed class MemberChecker
             if (axial is not null)
             {
                 states.AddRange(against!.States);
-                Step available = Least("Pc", against.States, Unit.Newton, "available axial strength");
+                Step available = Least("Pc", against.States.Select(state => state.Available), "available axial strength");
                 formula = If(axial / available >= 0.2, (axial / available + (Expr)8 / 9 * sum!).By("H1-1a"),
                     (axial / (2 * available) + sum!).By("H1-1b"));
             }
 
             return new Interaction(Let("ratio", formula, Unit.None, "all forces together, 1 at the limit"), states, peak, clause, null);
         }
-
-        static Step Least(string symbol, IReadOnlyList<LimitState> states, Unit unit, string meaning)
-            => Let(symbol, states.Count == 1 ? states[0].Available : Min([.. states.Select(state => state.Available)]), unit, meaning);
     }
 
     private void Deflection()
@@ -433,6 +510,12 @@ internal sealed class MemberChecker
     {
         yield return "Forces are used as given. H1 expects second-order ones, found with the stiffness reduction of chapter C.";
         yield return "Taken for granted: supports prevent twisting, flanges have no holes, webs have no stiffeners or openings.";
+        if (_checks.Exists(check => check.Clause == TorsionClause))
+        {
+            yield return "Torsion is judged with the torque of the analysis, for which members are free to warp at their ends. Rigid "
+                + "joints that hold the flanges as well make them stiffer and can draw more torque to them.";
+        }
+
         switch (_member.Section.Shape)
         {
             case IShape { Fillet: 0 }:
@@ -500,7 +583,7 @@ internal sealed record Interaction(Step? Ratio, IReadOnlyList<LimitState> States
 /// <summary>The greatest value of a force and where it is.</summary>
 internal readonly record struct Peak(double Value, string Combination, double At);
 
-/// <summary>One force over one segment of a member, straight between stations.</summary>
+/// <summary>One force over one part of a member, straight between stations.</summary>
 internal sealed class Diagram
 {
     private readonly List<(double At, double Value)> _points = [];
@@ -546,6 +629,9 @@ internal sealed class Diagram
 
         return largest;
     }
+
+    /// <summary>The mean over the length, with its sign.</summary>
+    public double Mean => _points.Chunk(2).Sum(p => (p[0].Value + p[1].Value) / 2 * (p[1].At - p[0].At)) / _length;
 
     public bool BendsBothWays(double tolerance) => _points.Exists(p => p.Value > tolerance) && _points.Exists(p => p.Value < -tolerance);
 }

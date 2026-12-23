@@ -9,6 +9,7 @@ public class CalculationTests
     private static IEnumerable<Check> Calculated(string shape)
     {
         (SteelMember member, Demand demand) = Samples.Loaded(Samples.Shapes[shape]);
+        demand = Samples.Twisted(member, demand, 0.02);
         Demand pulled = new("pulled", [.. demand.Stations.Select(s => s with { Forces = s.Forces with { N = -s.Forces.N } })]);
         member = member with { EffectiveNetArea = 0.8 * member.Section.Area, DeflectionLimits = [new DeflectionLimit(300)] };
         foreach (DesignMethod method in Enum.GetValues<DesignMethod>())

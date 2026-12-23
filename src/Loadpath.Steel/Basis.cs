@@ -98,15 +98,15 @@ internal sealed class Basis
         ? Let($"φ{action}", formula((phi, _) => phi), Unit.None, $"resistance factor for {what}")
         : Let($"Ω{action}", formula((_, omega) => omega), Unit.None, $"safety factor for {what}");
 
-    /// <summary>
-    /// A limit state with its strength available for design: the nominal strength times φ or over Ω. Its symbol has a c where
-    /// the nominal strength has an n.
-    /// </summary>
+    /// <summary>What a nominal strength is worth in design: times φ or over Ω.</summary>
+    public Expr Available(Expr nominal, Step factor) => _lrfd ? factor * nominal : nominal / factor;
+
+    /// <summary>A limit state with its available strength, whose symbol has a c where the nominal strength has an n.</summary>
     public LimitState State(string name, string clause, Step nominal, Step factor, params Step[] classes)
     {
         int n = nominal.Symbol.IndexOf('n', StringComparison.Ordinal);
         string symbol = string.Concat(nominal.Symbol.AsSpan(0, n), "c", nominal.Symbol.AsSpan(n + 1));
-        Step available = Let(symbol, _lrfd ? factor * nominal : nominal / factor, nominal.Unit, $"available strength, {name}");
+        Step available = Let(symbol, Available(nominal, factor), nominal.Unit, $"available strength, {name}");
         return new LimitState(name, clause, nominal, available, classes);
     }
 
@@ -118,7 +118,9 @@ internal sealed class Basis
 
 /// <summary>One way of failing, with its nominal and its available strength.</summary>
 /// <param name="Classes">The slenderness classes that decided which equations apply.</param>
-internal sealed record LimitState(string Name, string Clause, Step Nominal, Step Available, IReadOnlyList<Step> Classes);
+/// <param name="Elastic">The stress at which it would come if the steel never yielded, for buckling of a whole member.</param>
+internal sealed record LimitState(
+    string Name, string Clause, Step Nominal, Step Available, IReadOnlyList<Step> Classes, Step? Elastic = null);
 
 /// <summary>What a member has against one kind of force: its limit states, or the reason why they are not covered.</summary>
 /// <param name="Twisting">Lateral-torsional buckling for a given unbraced length and Cb, where it can occur.</param>

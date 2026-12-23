@@ -6,8 +6,9 @@ namespace Loadpath.Steel;
 /// <summary>Checks steel members to ANSI/AISC 360-16.</summary>
 /// <remarks>
 /// Covered: tension (D2), compression (E3, E4, E7), bending of I-shapes, channels and tubes (F2 to F8), shear without tension
-/// field action (G), axial force with bending (H1), and deflection against a part of the length. Whatever else a member needs is
-/// reported as not checked.
+/// field action (G), axial force with bending (H1), and deflection against a part of the length. Torsion of I-shapes (H3.3) is
+/// estimated on the safe side, which can prove that a member holds but not that it fails. Whatever else a member needs is reported
+/// as not checked.
 /// </remarks>
 public static class SteelChecks
 {

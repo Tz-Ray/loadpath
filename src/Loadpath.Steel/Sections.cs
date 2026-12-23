@@ -124,75 +124,75 @@ public static class Sections
         switch (shape)
         {
             case IShape s:
-            {
-                double between = s.Depth - s.Flange;
-                double j = 2 * Strip(s.Width, s.Flange, 2) + Strip(s.Depth - 2 * s.Flange, s.Web, 0)
-                    + 2 * TeeJunction(s.Web, s.Flange, s.Fillet);
-                return new(j, s.Flange * Math.Pow(s.Width, 3) * between * between / 24, 5.0 / 3 * s.Width * s.Flange,
-                    between * s.Web);
-            }
+                {
+                    double between = s.Depth - s.Flange;
+                    double j = 2 * Strip(s.Width, s.Flange, 2) + Strip(s.Depth - 2 * s.Flange, s.Web, 0)
+                        + 2 * TeeJunction(s.Web, s.Flange, s.Fillet);
+                    return new(j, s.Flange * Math.Pow(s.Width, 3) * between * between / 24, 5.0 / 3 * s.Width * s.Flange,
+                        between * s.Web);
+                }
 
             case ChannelShape s:
-            {
-                (double width, double between) = (s.Width - s.Web / 2, s.Depth - s.Flange);
-                double j = 2 * Strip(s.Width, s.Flange, 2) + Strip(s.Depth - 2 * s.Flange, s.Web, 0)
-                    + 2 * Corner(s.Web, s.Flange, s.Fillet);
-                double cw = s.Flange * Math.Pow(width, 3) * between * between / 12
-                    * (3 * width * s.Flange + 2 * between * s.Web) / (6 * width * s.Flange + between * s.Web);
+                {
+                    (double width, double between) = (s.Width - s.Web / 2, s.Depth - s.Flange);
+                    double j = 2 * Strip(s.Width, s.Flange, 2) + Strip(s.Depth - 2 * s.Flange, s.Web, 0)
+                        + 2 * Corner(s.Web, s.Flange, s.Fillet);
+                    double cw = s.Flange * Math.Pow(width, 3) * between * between / 12
+                        * (3 * width * s.Flange + 2 * between * s.Web) / (6 * width * s.Flange + between * s.Web);
 
-                // Shear flow along the flanges is that of bending about z, which a tip starts with nothing.
-                double toCentroid = width * width * s.Flange / (2 * width * s.Flange + between * s.Web), rest = width - toCentroid;
-                double iz = 2 * s.Flange * width * (width * width / 12 + Math.Pow(width / 2 - toCentroid, 2))
-                    + between * s.Web * toCentroid * toCentroid;
-                double flow = 2 * s.Flange * Math.Pow(width, 3)
-                    * (rest * rest / 3 - rest * width / 4 + width * width / 20)
-                    + s.Web * toCentroid * toCentroid * Math.Pow(between, 3) / 12;
-                return new(j, cw, iz * iz / flow, between * s.Web);
-            }
+                    // Shear flow along the flanges is that of bending about z, which a tip starts with nothing.
+                    double toCentroid = width * width * s.Flange / (2 * width * s.Flange + between * s.Web), rest = width - toCentroid;
+                    double iz = 2 * s.Flange * width * (width * width / 12 + Math.Pow(width / 2 - toCentroid, 2))
+                        + between * s.Web * toCentroid * toCentroid;
+                    double flow = 2 * s.Flange * Math.Pow(width, 3)
+                        * (rest * rest / 3 - rest * width / 4 + width * width / 20)
+                        + s.Web * toCentroid * toCentroid * Math.Pow(between, 3) / 12;
+                    return new(j, cw, iz * iz / flow, between * s.Web);
+                }
 
             case TeeShape s:
-            {
-                double stem = s.Depth - s.Flange / 2;
-                double j = Strip(s.Width, s.Flange, 2) + Strip(s.Depth - s.Flange, s.Web, 1) + TeeJunction(s.Web, s.Flange, s.Fillet);
-                return new(j, Math.Pow(s.Width * s.Flange, 3) / 144 + Math.Pow(stem * s.Web, 3) / 36,
-                    5.0 / 6 * s.Width * s.Flange, 5.0 / 6 * s.Depth * s.Web);
-            }
+                {
+                    double stem = s.Depth - s.Flange / 2;
+                    double j = Strip(s.Width, s.Flange, 2) + Strip(s.Depth - s.Flange, s.Web, 1) + TeeJunction(s.Web, s.Flange, s.Fillet);
+                    return new(j, Math.Pow(s.Width * s.Flange, 3) / 144 + Math.Pow(stem * s.Web, 3) / 36,
+                        5.0 / 6 * s.Width * s.Flange, 5.0 / 6 * s.Depth * s.Web);
+                }
 
             case AngleShape s:
-            {
-                double t = s.Thickness;
-                double j = Strip(s.Width, t, 2) + Strip(s.Depth - t, t, 1) + Corner(t, t, s.Fillet);
-                double cw = Math.Pow(t, 3) / 36 * (Math.Pow(s.Width - t / 2, 3) + Math.Pow(s.Depth - t / 2, 3));
-                return new(j, cw, 5.0 / 6 * s.Width * t, 5.0 / 6 * s.Depth * t);
-            }
+                {
+                    double t = s.Thickness;
+                    double j = Strip(s.Width, t, 2) + Strip(s.Depth - t, t, 1) + Corner(t, t, s.Fillet);
+                    double cw = Math.Pow(t, 3) / 36 * (Math.Pow(s.Width - t / 2, 3) + Math.Pow(s.Depth - t / 2, 3));
+                    return new(j, cw, 5.0 / 6 * s.Width * t, 5.0 / 6 * s.Depth * t);
+                }
 
             case BoxShape s:
-            {
-                double corner = Math.Max(0, s.OuterRadius - s.Wall / 2);
-                double around = 2 * (s.Depth + s.Width - 2 * s.Wall) - 2 * (4 - Math.PI) * corner;
-                double enclosed = (s.Depth - s.Wall) * (s.Width - s.Wall) - (4 - Math.PI) * corner * corner;
-                return new(4 * enclosed * enclosed * s.Wall / around + around * Math.Pow(s.Wall, 3) / 3, 0,
-                    WallShearArea(s.Width - s.Wall, s.Depth - s.Wall), WallShearArea(s.Depth - s.Wall, s.Width - s.Wall));
+                {
+                    double corner = Math.Max(0, s.OuterRadius - s.Wall / 2);
+                    double around = 2 * (s.Depth + s.Width - 2 * s.Wall) - 2 * (4 - Math.PI) * corner;
+                    double enclosed = (s.Depth - s.Wall) * (s.Width - s.Wall) - (4 - Math.PI) * corner * corner;
+                    return new(4 * enclosed * enclosed * s.Wall / around + around * Math.Pow(s.Wall, 3) / 3, 0,
+                        WallShearArea(s.Width - s.Wall, s.Depth - s.Wall), WallShearArea(s.Depth - s.Wall, s.Width - s.Wall));
 
-                // I² over the integral of (first moment)² / t around the wall, for shear along h.
-                double WallShearArea(double h, double b) => s.Wall * h * Math.Pow(h / 6 + b / 2, 2)
-                    / (h * h / 60 + h * b / 12 + b * b / 8 + b * b * b / (24 * h));
-            }
+                    // I² over the integral of (first moment)² / t around the wall, for shear along h.
+                    double WallShearArea(double h, double b) => s.Wall * h * Math.Pow(h / 6 + b / 2, 2)
+                        / (h * h / 60 + h * b / 12 + b * b / 8 + b * b * b / (24 * h));
+                }
 
             case RectangleShape s:
-            {
-                (double thin, double wide) = (Math.Min(s.Depth, s.Width), Math.Max(s.Depth, s.Width));
-                double ends = Enumerable.Range(0, 20).Select(i => 2 * i + 1)
-                    .Sum(n => Math.Tanh(n * Math.PI * wide / (2 * thin)) / Math.Pow(n, 5));
-                double j = wide * Math.Pow(thin, 3) / 3 * (1 - 192 / Math.Pow(Math.PI, 5) * thin / wide * ends);
-                return new(j, 0, 5.0 / 6 * thin * wide, 5.0 / 6 * thin * wide);
-            }
+                {
+                    (double thin, double wide) = (Math.Min(s.Depth, s.Width), Math.Max(s.Depth, s.Width));
+                    double ends = Enumerable.Range(0, 20).Select(i => 2 * i + 1)
+                        .Sum(n => Math.Tanh(n * Math.PI * wide / (2 * thin)) / Math.Pow(n, 5));
+                    double j = wide * Math.Pow(thin, 3) / 3 * (1 - 192 / Math.Pow(Math.PI, 5) * thin / wide * ends);
+                    return new(j, 0, 5.0 / 6 * thin * wide, 5.0 / 6 * thin * wide);
+                }
 
             default:
-            {
-                var solution = new CrossSectionSolution(Region.Of(shape));
-                return new(solution.J, solution.Cw, solution.ShearY, solution.ShearZ);
-            }
+                {
+                    var solution = new CrossSectionSolution(Region.Of(shape));
+                    return new(solution.J, solution.Cw, solution.ShearY, solution.ShearZ);
+                }
         }
     }
 

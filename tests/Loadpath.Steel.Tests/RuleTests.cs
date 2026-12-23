@@ -532,6 +532,7 @@ public class RuleTests
             double Moment(double modulus) => (2 * random.NextDouble() - 1) * fy * modulus * 0.4;
             (double m0, double m1, double m2) = (Moment(section.Sy), Moment(section.Sy), Moment(section.Sz));
             (double n, double vy, double vz) = (Force(), Force(), Force());
+            double torque = random.Next(2) * random.NextDouble() * 0.5 * fy * section.J / Math.Sqrt(section.Area);
             var member = new SteelMember("m", section, new Material("s", E, G, 7850, fy, 1.3 * fy), length)
             {
                 Kx = 0.5 + 2 * random.NextDouble(),
@@ -539,7 +540,7 @@ public class RuleTests
                 Braces = random.Next(2) == 0 ? [] : [length * random.NextDouble()],
                 EffectiveNetArea = 0.8 * section.Area,
             };
-            Demand demand = Varying(length, x => new InnerForces(n, vy, vz, 0, m0 + (m1 - m0) * x, m2 * x), 4);
+            Demand demand = Varying(length, x => new InnerForces(n, vy, vz, torque * (1 - x), m0 + (m1 - m0) * x, m2 * x), 4);
             MemberCheck lrfd = Lrfd(member, demand), asd = Asd(member, demand);
             foreach (Check check in lrfd.Checks.Concat(asd.Checks))
             {

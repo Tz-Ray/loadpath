@@ -50,6 +50,20 @@ internal static class Samples
                 0.1 * S355.Fy * section.Sy * 4 * x * (1 - x), 0.05 * S355.Fy * section.Sz * (1 - 2 * x)), 8));
     }
 
+    /// <summary>The same with a torque all along that takes about the given part of what makes the section yield in shear.</summary>
+    public static Demand Twisted(SteelMember member, Demand demand, double part)
+    {
+        double lever = member.Section.Shape switch
+        {
+            IShape s => Math.Max(s.Web, s.Flange),
+            ChannelShape s => Math.Max(s.Web, s.Flange),
+            TeeShape s => Math.Max(s.Web, s.Flange),
+            _ => Math.Sqrt(member.Section.Area),
+        };
+        double torque = part * 0.6 * member.Material.Fy * member.Section.J / lever;
+        return demand with { Stations = [.. demand.Stations.Select(s => s with { Forces = s.Forces with { T = torque } })] };
+    }
+
     /// <summary>A shape with dimensions anyone could weld or roll, most of the time, and some odd ones.</summary>
     public static SectionShape Random(Random random)
     {

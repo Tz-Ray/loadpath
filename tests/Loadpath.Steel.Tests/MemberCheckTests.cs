@@ -97,16 +97,6 @@ public class MemberCheckTests
         Assert.Equal("D2-2", closed.Equation);
     }
 
-    [Fact]
-    public void Torsion_is_neglected_only_when_it_is_tiny()
-    {
-        double unit = 0.6 * Samples.S355.Fy * Beam.Section.J / 0.0107;
-        Assert.Equal(Outcome.NotChecked, Lrfd(Beam, Uniform(Length, t: 0.02 * unit)).Named("Torsion").Outcome);
-        Check small = Lrfd(Beam, Uniform(Length, t: 0.005 * unit)).Named("Torsion");
-        Assert.Equal(Outcome.NotRequired, small.Outcome);
-        Assert.Contains("0.5 %", small.Reason, StringComparison.Ordinal);
-    }
-
     /// <summary>
     /// Cb of common cases, as in the table 3-1 of the AISC manual: even load 1.14, load in the middle 1.32, brace in the middle
     /// 1.30 and 1.67, equal moments that bend the beam into an S 2.27.

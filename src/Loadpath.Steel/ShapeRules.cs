@@ -19,6 +19,9 @@ internal abstract class ShapeRules(Basis basis)
     /// <summary>Why twisting needs no check in compression, or null if it is among the limit states.</summary>
     public virtual string? NoTwisting => null;
 
+    /// <summary>Torsion together with the other forces, or null where that is not covered.</summary>
+    public virtual OpenTorsion? Torsion => null;
+
     public static ShapeRules For(Basis basis)
     {
         Section s = basis.Member.Section;
@@ -133,7 +136,8 @@ internal abstract class ShapeRules(Basis basis)
             return State(critical * Let($"Ae{mode.Key}", area, Unit.SquareMetre, "effective area"), "E7-1", $"{mode.Clause}, E7");
 
             LimitState State(Expr nominal, string equation, string clause) => B.State(mode.Name, clause,
-                Let($"Pn{mode.Key}", nominal.By(equation), Unit.Newton, $"nominal strength, {mode.Name}"), B.Compression, classes);
+                Let($"Pn{mode.Key}", nominal.By(equation), Unit.Newton, $"nominal strength, {mode.Name}"), B.Compression, classes)
+                with { Elastic = mode.Elastic };
         })]);
     }
 

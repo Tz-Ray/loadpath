@@ -92,12 +92,15 @@ internal abstract class FlangedRules : ShapeRules
         {
             Step critical = Let("FcrLTB", (cb * Pow(π, 2) * B.E / Pow(lb / rts, 2) * Sqrt(1 + 0.078 * x * Pow(lb / rts, 2))).By("F2-4"),
                 Unit.Pascal, "critical stress, lateral-torsional buckling");
-            return Twisting("F2", LateralTorsional(lb, cb, lp, lr, full, SoftX, critical * B.Sx, "F2-2", "F2-3"), classes);
+            return Twisting("F2", LateralTorsional(lb, cb, lp, lr, full, SoftX, critical * B.Sx, "F2-2", "F2-3"), classes, critical);
         };
     }
 
-    protected LimitState Twisting(string clause, Expr nominal, Step[] classes) => B.State("lateral-torsional buckling", clause,
-        Let("MnxLTB", nominal, Unit.NewtonMetre, "nominal strength, lateral-torsional buckling"), B.Bending, classes);
+    protected LimitState Twisting(string clause, Expr nominal, Step[] classes, Step? elastic = null)
+    {
+        Step strength = Let("MnxLTB", nominal, Unit.NewtonMetre, "nominal strength, lateral-torsional buckling");
+        return B.State("lateral-torsional buckling", clause, strength, B.Bending, classes) with { Elastic = elastic };
+    }
 
     /// <param name="factor">φ or Ω if it is not the usual one.</param>
     protected Strength WebShear(Step? factor)
@@ -124,7 +127,11 @@ internal sealed class IRules : FlangedRules
         _rolled = shape.Fillet > 0;
         _kc = Let("kc", Min(Max(4 / Sqrt(H / Tw), 0.35), 0.76), Unit.None, "coefficient for the flange's hold in the web");
         FlangeSlenderness = Let("λf", Bf / (2 * Tf), Unit.None, "slenderness of the flange");
+        Torsion = new OpenTorsion(basis, Bf, Tw, Tf, Ho);
     }
+
+    /// <inheritdoc/>
+    public override OpenTorsion Torsion { get; }
 
     protected override Step FlangeSlenderness { get; }
 
@@ -210,7 +217,7 @@ internal sealed class IRules : FlangedRules
         {
             Step critical = Let("FcrLTB", (cb * Pow(π, 2) * B.E / Pow(lb / rt, 2) * Sqrt(1 + 0.078 * x * Pow(lb / rt, 2))).By("F4-5"),
                 Unit.Pascal, "critical stress, lateral-torsional buckling");
-            return Twisting("F4", LateralTorsional(lb, cb, lp, lr, full, soft, critical * B.Sx, "F4-2", "F4-3"), classes);
+            return Twisting("F4", LateralTorsional(lb, cb, lp, lr, full, soft, critical * B.Sx, "F4-2", "F4-3"), classes, critical);
         });
     }
 

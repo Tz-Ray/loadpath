@@ -346,7 +346,7 @@ internal sealed class Study
             RigidFloors = p.RigidFloors,
             Openings = [.. p.Openings.Select(o => new Vec3(o[0], o[1], o[2]))],
             Design = project.Method == DesignMethod.Lrfd ? Loadpath.Loads.Design.Lrfd : Loadpath.Loads.Design.Asd,
-        });
+        }, m => physical[m.Source!].Name);
         List<Combination> all = [.. loaded.Model.Combinations];
         foreach (string[] cases in new string[][] { ["L"], ["Lr"], ["D", "L"], ["D", "Lr"], ["D"] })
         {

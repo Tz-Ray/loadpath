@@ -9,7 +9,7 @@ defaults and the materials it found, to be edited.
   "title": "Clinic, east wing",
   "method": "lrfd",                 // or "asd"
   "loads": {
-    "floorDeadKPa": 3.5,            // on every bay that beams enclose; the frame's own weight is added
+    "floorDeadKPa": 3.5,            // on every bay between beams, see below; the frame's own weight is added
     "floorLiveKPa": 2.4,
     "roofDeadKPa": 1.0,
     "roofLiveKPa": 1.0,
@@ -19,7 +19,7 @@ defaults and the materials it found, to be edited.
     "notional": 0.002,              // share of the gravity load that acts sideways when there is no wind or earthquake: columns out of plumb
     "span": "auto",                 // "oneWay": floors span the shorter way; "twoWay": they rest on the nearest beam; "auto": see below
     "rigidFloors": true,            // floors do not change shape in their own plane
-    "openings": [[12.5, 3.0, 4.2]]  // a point in each bay without a floor, such as stairs
+    "openings": [[12.5, 3.0, 4.2]]  // a point in each bay without a floor, such as stairs, or beside beams that carry none
   },
   "joints": {
     "beamToColumn": "auto",         // "pinned", "rigid", or "auto": pinned unless the frame would be loose
@@ -43,7 +43,22 @@ defaults and the materials it found, to be edited.
 Units are part of the names. A name that is not known is an error, so a misspelt one is not silently ignored.
 
 **Floors.** With "auto", a floor spans the shorter way across bays more than 1.5 times as long as wide, and otherwise rests on
-the nearest beam.
+the nearest beam. A bay with nothing above it is a roof, so a terrace gets the load of a roof. Beams above it that enclose nothing
+count as something.
+
+The program knows floors only by the beams around them, so it says how many square metres of floor and roof it has loaded on each
+level. Compare that with the drawings. Where beams do not close a bay, it does this:
+
+| What the file shows | What is loaded |
+|---|---|
+| A bay lacks one beam, and a beam beside the gap ends free, as on a balcony without an edge beam | The floor spans from one of the beams beside the gap to the other, up to 12 m, with a warning. If it adjoins a floor, it gets the load of a floor. |
+| A bay lacks one beam, but the beams beside the gap carry other bays | Nothing, with a warning: it may be a recess in the outline. |
+| Beams border no bay, such as a single cantilever | Nothing, with a warning. |
+| All beams of a level enclose nothing, but they lie around an area | Nothing. That is an error, and the building counts as not passed. |
+| A sloping beam leads from one floor to the next: a stair, a ramp, or a brace that is drawn as a beam | Nothing, with a warning. |
+
+If there is no floor in such a place, put a point there into `openings`, and the message goes away, except for sloping beams. If
+there is one, the building file lacks a beam. Floors that reach out beyond the outermost beams are not seen at all.
 
 **Joints.** With "auto", all joints start out pinned. If a part of the frame can then move freely, or would buckle under its loads,
 the program looks at how it moves and makes rigid the joints that turn most. Each time it says how many, where and why. Where

@@ -58,14 +58,13 @@ public static class Loading
 {
     private const double Gravity = 9.80665;
 
-    public static LoadedFrame Apply(AnalysisModel frame, Func<Member, bool> isBeam, Func<Member, string?> storey, LoadingOptions options)
+    /// <param name="storey">Name of the storey a member belongs to, or null.</param>
+    /// <param name="name">What people call a member, for messages.</param>
+    public static LoadedFrame Apply(
+        AnalysisModel frame, Func<Member, bool> isBeam, Func<Member, string?> storey, LoadingOptions options, Func<Member, string>? name = null)
     {
-        List<Finding> findings = [];
         IReadOnlyList<Level> levels = Floors.Find(frame, isBeam, storey, options.Span, options.Openings);
-        if (levels.All(l => l.Bays.Count == 0))
-        {
-            findings.Add(new Finding(Severity.Warning, "no-bays", "", "No beams enclose an area, so no floor load could be placed. Only the frame's own weight acts."));
-        }
+        List<Finding> findings = [.. new FloorFindings(frame, levels, options, name ?? (m => m.Source ?? m.Id)).Of(isBeam)];
 
         List<LoadCase> cases = [new LoadCase("D", Pressure(levels, options.FloorDead, options.RoofDead), SelfWeight: 1)];
         Add("L", Pressure(levels, options.FloorLive, 0));

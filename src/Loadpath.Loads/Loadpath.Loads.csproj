@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Loadpath.Loads.Tests" />
+    <ProjectReference Include="../Loadpath.Model/Loadpath.Model.csproj" />
+  </ItemGroup>
+</Project>

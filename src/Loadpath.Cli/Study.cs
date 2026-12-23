@@ -395,9 +395,25 @@ internal sealed class Study
         unstable = [.. strength.Where((_, i) => failures[i] is not null).Select(c => c.Name)];
         if (unstable.Count > 0)
         {
-            findings.Add(new(Severity.Error, "unstable", "", $"The structure is unstable under {Listed(unstable)}: {failures.First(f => f is not null)}. The member checks leave these combinations out, so a member that passes them is not proven safe."));
+            findings.Add(new(Severity.Error, "unstable", "", $"The structure is unstable under {Listed(unstable)}: {failures.First(f => f is not null)}. {Weakest(analysis, softened, softened.Combinations[Array.FindIndex(failures, f => f is not null)])}The member checks leave these combinations out, so a member that passes them is not proven safe."));
         }
         return [.. results.OfType<AnalysisResult>()];
+    }
+
+    /// <summary>Names the member that gives way first, as a sentence, or says nothing if that cannot be found out.</summary>
+    private string Weakest(FrameAnalysis analysis, AnalysisModel model, Combination combination)
+    {
+        try
+        {
+            BucklingMode mode = analysis.Buckling(combination, 1)[0];
+            string piece = mode.Shape.Members.MaxBy(m => m.Value.Max(v => v.Length)).Key;
+            string source = model.Members.First(m => m.Id == piece).Source!;
+            return FormattableString.Invariant($"{building.Members.First(m => m.Id == source).Name} goes first, at {mode.Factor:0.00} times these loads. ");
+        }
+        catch (FrameException)
+        {
+            return "";
+        }
     }
 
     private static AnalysisResult Scale(AnalysisResult r, double by) => by == 1 ? r : r with

@@ -27,6 +27,15 @@ dotnet run -c Release --project src/Loadpath.Cli -- \
 `init` writes a [project file](docs/project-file.md) for what a building file does not say: loads, grades of steel, stiff joints.
 `joints` prints what every member end was joined to, as a table.
 
+For use in scripts, `check` ends with one of these numbers:
+
+| | |
+|---|---|
+| 0 | Every member in the file was read, checked and passed, under all combinations of loads. |
+| 1 | Anything else came out. That includes members that are not checked because they are of concrete or timber, are lattice joists, are drawn twice, or are joined to nothing. |
+| 2 | The building could not be analysed, or something in the command is wrong. The message says what. |
+| 3 | Loadpath itself made a mistake. Please report it. |
+
 ## What it does with a real building
 
 The picture shows the clinic from buildingSMART's sample files, drawn in Revit by others. The file has shapes, but no loads, no

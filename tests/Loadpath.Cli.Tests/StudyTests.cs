@@ -281,11 +281,36 @@ public class StudyTests
     [Fact]
     public void The_summary_counts_members_and_not_the_parts_they_are_checked_in()
     {
-        StudyResult study = Study.Run(House(), Plain);
+        StudyResult study = Study.Run(House(), Loose);
         Assert.True(study.Runs.Count > study.Building.Members.Count); // columns are checked storey by storey
-        using StringWriter text = new();
-        Summary.Write(study, text);
-        Assert.Contains($"Members checked: {study.Building.Members.Count} passed, 0 failed, 0 not fully checked; 0 not checked at all", text.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"Members checked: {study.Building.Members.Count} passed, 0 failed, 0 not fully checked; 0 not checked at all", Summed(study), StringComparison.Ordinal);
+    }
+
+    /// <summary>Success means that every member that was read was checked and passed. Whatever is missing takes that away.</summary>
+    [Fact]
+    public void Only_a_building_without_gaps_passes()
+    {
+        PhysicalModel house = House();
+        StudyResult whole = Study.Run(house, Loose);
+        Assert.True(whole.AllPassed, Summed(whole));
+
+        // A sound frame and a beam that floats beside it.
+        PhysicalMember floating = new("F", "Floating", MemberRole.Beam, new(20, 0, Height), new(26, 0, Height), Vec3.UnitZ, Light, "S355", null, null, null, []);
+        StudyResult gap = Study.Run(house with { Members = [.. house.Members, floating], Read = house.Read + 1 }, Loose);
+        Assert.Contains("1 more could not be analysed", Summed(gap), StringComparison.Ordinal);
+        Assert.Equal(Verdict.Absent, gap.Verdicts["F"]);
+        Assert.False(gap.AllPassed);
+
+        // One drawn twice, one of concrete, and one that could not be read.
+        PhysicalMember twin = house.Members.Single(m => m.Id == "S1") with { Id = "S1 again" };
+        Assert.False(Study.Run(house with { Members = [.. house.Members, twin], Read = house.Read + 1 }, Loose).AllPassed);
+        StudyResult concrete = Study.Run(house with { Members = [.. house.Members.Select(m => m.Id == "C00" ? m with { Material = "Concrete C30/37" } : m)] }, Loose);
+        Assert.Equal(Verdict.Unchecked, concrete.Verdicts["C00"]);
+        Assert.False(concrete.AllPassed);
+        Assert.False(Study.Run(house with { Read = house.Read + 1 }, Loose).AllPassed);
+
+        // Members as short as pencils: the unit is wrong, whatever came out.
+        Assert.False((whole with { Building = house with { Members = [.. house.Members.Select(m => m with { End = m.Start + 0.01 * (m.End - m.Start) })] } }).AllPassed);
     }
 
     /// <summary>C2.3(b) by hand: a mast under 0.7 of its yield load and a push at its top, bent with 0.8 tau_b of its stiffness.</summary>
@@ -390,6 +415,13 @@ public class StudyTests
 
     /// <summary>The same loads, but floors that may change shape in their plane, so that beams show the forces along them.</summary>
     private static Project Loose => Plain with { Loads = Plain.Loads with { RigidFloors = false } };
+
+    private static string Summed(StudyResult study)
+    {
+        using StringWriter text = new();
+        Summary.Write(study, text);
+        return text.ToString();
+    }
 
     private static double Length(AnalysisModel model, Member m)
     {

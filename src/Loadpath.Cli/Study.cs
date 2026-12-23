@@ -17,10 +17,17 @@ internal sealed record StudyResult(
     IReadOnlyList<Run> Runs, IReadOnlyList<MemberCheck> Checks, IReadOnlyList<VibrationMode> Vibration, IReadOnlyList<BucklingMode> Buckling,
     string BucklingUnder, IReadOnlyList<string> Unstable, IReadOnlyList<string> Notes, IReadOnlyList<Finding> Findings)
 {
-    /// <summary>Whether every member that could be read was checked and passed, under every combination.</summary>
-    public bool AllPassed => Unstable.Count == 0 && Checks.All(c => c.Outcome == Outcome.Passed)
-        && Building.Findings.Concat(Joined.Findings).Concat(Findings).All(f => f.Severity != Severity.Error)
-        && Runs.Count == Checks.Count;
+    /// <summary>What came out for every member that could be read.</summary>
+    public IReadOnlyDictionary<string, Verdict> Verdicts => Cli.Verdicts.Of(Building, Runs, Checks);
+
+    /// <summary>
+    /// Whether every member in the file was read, analysed under every combination, checked and passed. One that was left out, for
+    /// whatever reason, stands in the way of that, also if it is only drawn twice: the file then says two things about one place. So does
+    /// a wrong unit of length, with which nothing that was worked out means anything.
+    /// </summary>
+    public bool AllPassed => Unstable.Count == 0 && Building.Members.Count == Building.Read && Verdicts.Values.All(v => v == Verdict.Passed)
+        && Advice.Units(Building) is null
+        && Building.Findings.Concat(Joined.Findings).Concat(Findings).All(f => f.Severity != Severity.Error);
 }
 
 /// <summary>Takes a building from its drawn members to checked ones.</summary>

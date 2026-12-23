@@ -34,8 +34,9 @@ internal static class Program
           loadpath check  building.ifc [--project project.json] [--report report.xlsx] [--viewer building.html]
               Loads the frame, analyses it and checks every steel member against AISC 360-16.
 
-        Exit status: 0 if every member passed, 1 if some failed or could not be checked, 2 if nothing could be done,
-        3 if loadpath itself made a mistake.
+        Exit status of check: 0 if every member in the file was read, checked and passed; 1 if anything else came out, which
+        includes members that are not of steel, are drawn twice, or are joined to nothing; 2 if the building could not be analysed or something in the command is wrong; 3 if loadpath
+        itself made a mistake. joints ends with 0 if every member end was joined to something, otherwise with 1.
         """;
 
     public static string Name { get; } = $"loadpath {typeof(Program).Assembly.GetName().Version!.ToString(3)}";

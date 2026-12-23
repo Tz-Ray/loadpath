@@ -34,6 +34,14 @@ internal sealed class Mesh
         Dictionary<string, MeshMember> byName = Members.ToDictionary(m => m.Member.Id);
         HashSet<int> shared = [.. terms.SelectMany(t => t).SelectMany(t => t).Select(t => t.Unknown)];
         owners = [.. names.Select((n, u) => shared.Contains(u) ? null : byName[n.Subject])];
+        foreach (Spring spring in model.Springs)
+        {
+            Vec3 k = spring.Stiffness;
+            Check(k.X >= 0 && k.Y >= 0 && k.Z >= 0 && double.IsFinite(k.X + k.Y + k.Z), $"the spring at node {spring.Node} has no sensible stiffness");
+            int node = NodeIndex(spring.Node);
+            Check((model.Nodes[node].Fixed & ((k.X > 0 ? Freedoms.X : 0) | (k.Y > 0 ? Freedoms.Y : 0) | (k.Z > 0 ? Freedoms.Z : 0))) == 0,
+                $"the spring at node {spring.Node} acts in a direction in which the node is fixed");
+        }
     }
 
     public AnalysisModel Model { get; }
@@ -270,6 +278,25 @@ internal sealed class Mesh
             foreach ((int unknown, double factor) in terms[node][k])
             {
                 to[unknown] += factor * f[k];
+            }
+        }
+    }
+
+    public void AddSprings(SymmetricBuilder sum)
+    {
+        foreach (Spring spring in Model.Springs)
+        {
+            double[] k = [spring.Stiffness.X, spring.Stiffness.Y, spring.Stiffness.Z];
+            for (int d = 0; d < 3; d++)
+            {
+                (int Unknown, double Factor)[] of = Terms(NodeIndex(spring.Node), d);
+                for (int a = 0; a < of.Length && k[d] > 0; a++)
+                {
+                    for (int b = 0; b <= a; b++)
+                    {
+                        sum.Add(of[a].Unknown, of[b].Unknown, k[d] * of[a].Factor * of[b].Factor);
+                    }
+                }
             }
         }
     }

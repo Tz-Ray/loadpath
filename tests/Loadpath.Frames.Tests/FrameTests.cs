@@ -236,6 +236,60 @@ public class FrameTests
     }
 
     /// <summary>A truss: nothing holds the nodes' own rotations, which must not matter.</summary>
+    /// <summary>A cantilever with a spring under its tip, against the closed form, and the load at which a hinged post tips over: k L.</summary>
+    [Fact]
+    public void Springs_push_back()
+    {
+        const double E = 200e9, I = 8e-6, L = 5, K = 4e4, P = 1000;
+        Section section = new("s", 1e-2, I, I, 1e-5);
+        Material steel = new("steel", E, 77e9, 0);
+        AnalysisModel tip = new(
+            [new("a", Vec3.Zero, Freedoms.All), new("b", new(L, 0, 0))], [new("m", "a", "b", section, steel, Vec3.UnitZ)],
+            [new("load", [new NodeLoad("b", new(0, 0, -P))])], [])
+        {
+            Springs = [new("b", new(0, 0, K))],
+        };
+        AnalysisResult result = new FrameAnalysis(tip).Linear()[0];
+        double sag = P / (3 * E * I / (L * L * L) + K);
+        Near(-sag, result.Nodes["b"].Translation.Z, 1e-9);
+        Near(K * sag, result.Reactions["b"].Force.Z, 1e-9);
+        Near(P - K * sag, result.Reactions["a"].Force.Z, 1e-9);
+        Assert.True(result.Residual < 1e-9);
+
+        AnalysisModel post = new(
+            [new("a", Vec3.Zero, Freedoms.Translations | Freedoms.RotZ), new("b", new(0, 0, L), Freedoms.Y)],
+            [new("m", "a", "b", section with { Iy = 1, Iz = 1 }, steel, Vec3.UnitX)], [new("load", [new NodeLoad("b", new(0, 0, -1))])],
+            [Only("load")])
+        {
+            Springs = [new("b", new(K, 0, 0))],
+        };
+        Near(K * L, new FrameAnalysis(post).Buckling(Only("load"), 1)[0].Factor, 1e-3);
+    }
+
+    /// <summary>One spring at the edge of a floor holds all of it, turning included.</summary>
+    [Fact]
+    public void Springs_hold_whole_floors()
+    {
+        Section section = new("s", 1e-2, 8e-6, 8e-6, 1e-5);
+        Material steel = new("steel", 200e9, 77e9, 0);
+        Vec3[] corners = [new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)];
+        AnalysisModel table = new(
+            [.. corners.Select((c, i) => new Node($"f{i}", c, Freedoms.All)), .. corners.Select((c, i) => new Node($"t{i}", c + new Vec3(0, 0, 3)))],
+            [.. corners.Select((_, i) => new Member($"m{i}", $"f{i}", $"t{i}", section, steel, Vec3.UnitX))],
+            [new("load", [new NodeLoad("t1", new(5000, 3000, 0))])], [])
+        {
+            Diaphragms = [new("floor", ["t0", "t1", "t2", "t3"])],
+            Springs = [new("t2", new(2e5, 3e5, 0))],
+        };
+        AnalysisResult result = new FrameAnalysis(table).Linear()[0];
+        Vec3 sum = result.Reactions.Values.Aggregate(Vec3.Zero, (total, r) => total + r.Force);
+        Near(-5000, sum.X, 1e-9);
+        Near(-3000, sum.Y, 1e-9);
+        Near(-2e5 * result.Nodes["t2"].Translation.X, result.Reactions["t2"].Force.X, 1e-12);
+        Assert.True(result.Residual < 1e-9);
+        Assert.Throws<FrameException>(() => new FrameAnalysis(table with { Springs = [new("f0", new(1, 0, 0))] }));
+    }
+
     [Fact]
     public void Trusses_need_no_special_care()
     {

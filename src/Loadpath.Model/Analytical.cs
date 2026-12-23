@@ -43,6 +43,10 @@ public sealed record Member(string Id, string Start, string End, Section Section
 /// <summary>A floor that is rigid in its own horizontal plane: its nodes move in X and Y, and turn about Z, as one.</summary>
 public sealed record Diaphragm(string Id, IReadOnlyList<string> Nodes);
 
+/// <summary>An elastic support: it pushes back along X, Y and Z in proportion to how far the node moves.</summary>
+/// <param name="Stiffness">Newtons per metre.</param>
+public sealed record Spring(string Node, Vec3 Stiffness);
+
 public abstract record Load;
 
 public sealed record NodeLoad(string Node, Vec3 Force, Vec3 Moment = default) : Load;
@@ -69,4 +73,6 @@ public sealed record AnalysisModel(
     IReadOnlyList<Node> Nodes, IReadOnlyList<Member> Members, IReadOnlyList<LoadCase> Cases, IReadOnlyList<Combination> Combinations)
 {
     public IReadOnlyList<Diaphragm> Diaphragms { get; init; } = [];
+
+    public IReadOnlyList<Spring> Springs { get; init; } = [];
 }

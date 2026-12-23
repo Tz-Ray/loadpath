@@ -16,7 +16,7 @@ public readonly record struct Movement(Vec3 Translation, Vec3 Rotation);
 public sealed record MemberResult(string Member, double Length, IReadOnlyList<Station> Stations);
 
 /// <summary>What one load case or combination does to the structure.</summary>
-/// <param name="Reactions">Force and moment the ground puts on each supported node.</param>
+/// <param name="Reactions">Force and moment the ground puts on each supported node, springs included.</param>
 /// <param name="Residual">Largest unbalanced force on any free node, relative to the largest applied force. Near 1e-10 is healthy.</param>
 public sealed record AnalysisResult(
     string Name, bool SecondOrder, IReadOnlyDictionary<string, Movement> Nodes,

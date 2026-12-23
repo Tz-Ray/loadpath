@@ -45,7 +45,11 @@ public sealed class FrameAnalysis
         {
             throw Mesh.Bad("nothing in the model can move");
         }
-        stiffness = mesh.Assemble(p => (1, p.Owner.Element.Stiffness), HoldFreeRotations);
+        stiffness = mesh.Assemble(p => (1, p.Owner.Element.Stiffness), sum =>
+        {
+            mesh.AddSprings(sum);
+            HoldFreeRotations(sum);
+        });
         try
         {
             factors = Factorization.Of(stiffness);
@@ -438,7 +442,7 @@ public sealed class FrameAnalysis
         }
 
         Dictionary<string, Movement> nodes = new(mesh.Model.Nodes.Count);
-        Dictionary<string, (Vec3, Vec3)> reactions = [];
+        Dictionary<string, (Vec3 Force, Vec3 Moment)> reactions = [];
         for (int i = 0; i < mesh.Model.Nodes.Count; i++)
         {
             Node node = mesh.Model.Nodes[i];
@@ -448,6 +452,14 @@ public sealed class FrameAnalysis
                 double[] r = [.. Enumerable.Range(0, 6).Select(d => mesh.Terms(i, d)[0].Unknown).Select(k => k >= mesh.Free ? unbalanced[k] : 0)];
                 reactions.Add(node.Id, (new Vec3(r[0], r[1], r[2]), new Vec3(r[3], r[4], r[5])));
             }
+        }
+        foreach (Spring spring in mesh.Model.Springs)
+        {
+            Vec3 moved = nodes[spring.Node].Translation;
+            Vec3 force = new(-spring.Stiffness.X * moved.X, -spring.Stiffness.Y * moved.Y, -spring.Stiffness.Z * moved.Z);
+            mesh.Push(mesh.NodeIndex(spring.Node), -force, Vec3.Zero, unbalanced);
+            (Vec3 already, Vec3 moment) = reactions.GetValueOrDefault(spring.Node);
+            reactions[spring.Node] = (already + force, moment);
         }
         double worst = unbalanced.Take(mesh.Free).Max(Math.Abs);
         return new AnalysisResult(name, tension is not null, nodes, reactions, members, largest > 0 ? worst / largest : 0);

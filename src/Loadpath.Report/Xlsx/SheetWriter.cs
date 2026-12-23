@@ -137,7 +137,8 @@ internal sealed class SheetWriter(XmlWriter xml, SheetOptions options, StyleShee
             xml.WriteAttributeString("operator", test == Test.Equal ? "equal" : "greaterThan");
             xml.WriteElementString("formula", operand);
             xml.WriteEndElement();
-        }));
+        }
+        ));
     }
 
     /// <summary>Draws a bar in each cell, as long as its number between 0 and <paramref name="full"/>.</summary>
@@ -154,7 +155,8 @@ internal sealed class SheetWriter(XmlWriter xml, SheetOptions options, StyleShee
         Element(xml, "color", ("rgb", "FF" + color));
         xml.WriteEndElement();
         xml.WriteEndElement();
-    }));
+    }
+    ));
 
     /// <param name="first">Whether this is the sheet shown when the file is opened.</param>
     internal void Start(bool first)

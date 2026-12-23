@@ -1,0 +1,102 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash # with pipefail
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run: { working-directory: viewer }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24.24.0, cache: npm, cache-dependency-path: viewer/package-lock.json }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Use the page in a browser
+        run: CHROME="$(command -v google-chrome)" npm run smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: viewer, path: viewer/dist/, retention-days: 7 }
+
+  dotnet:
+    needs: viewer # the page is built into the program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { global-json-file: global.json }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: viewer, path: viewer/dist/ }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data, key: "samples-${{ hashFiles('scripts/fetch-samples.sh') }}" }
+      - name: Fetch the sample buildings
+        run: scripts/fetch-samples.sh
+      - run: dotnet restore Loadpath.slnx --locked-mode
+      - run: dotnet format Loadpath.slnx --no-restore --verify-no-changes
+      - run: dotnet build Loadpath.slnx -c Release --no-restore
+      - run: dotnet test --solution Loadpath.slnx -c Release --no-build
+      - run: dotnet publish src/Loadpath.Cli -c Release --no-build -o "$RUNNER_TEMP/loadpath"
+      - name: Check a real building
+        run: |
+          mkdir out && cd out
+          status=0
+          "$RUNNER_TEMP/loadpath/loadpath" check ../data/Clinic_Structural.ifc --report clinic.xlsx --viewer clinic.html | tee clinic.txt || status=$?
+          # 1 means that something failed its check or was not checked, which is so for this building. 2 is an error.
+          test "$status" -eq 1
+          grep -q "933 of 933 members read" clinic.txt
+          "$RUNNER_TEMP/loadpath/loadpath" check ../tests/Loadpath.Ifc.Tests/Files/portal.ifc --report portal.xlsx --viewer portal.html || test $? -eq 1
+      - name: Install LibreOffice, which recalculates the reports
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libreoffice-calc && soffice --version
+      - run: tests/Loadpath.Report.Tests/scripts/check-report.sh
+      - run: tests/Loadpath.Report.Tests/scripts/check-report.sh out/portal.xlsx out/clinic.xlsx
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: clinic, path: out/, retention-days: 7, if-no-files-found: ignore }
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: Install linters
+        run: |
+          fetch() { curl -fsSL --retry 3 -o "$1" "$3" && echo "$2  $1" | sha256sum --check; }
+          mkdir "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin" && echo "$PWD" >>"$GITHUB_PATH"
+          github=https://github.com
+          fetch shellcheck.tgz 11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e \
+            $github/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz
+          fetch actionlint.tgz 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 \
+            $github/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          fetch gitleaks.tgz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb \
+            $github/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          tar xzf shellcheck.tgz --strip-components=1 shellcheck-v0.12.0/shellcheck
+          tar xzf actionlint.tgz actionlint
+          tar xzf gitleaks.tgz gitleaks
+      - run: actionlint
+      - run: shellcheck scripts/*.sh tests/Loadpath.Report.Tests/scripts/*.sh
+      - name: Look for secrets in the whole history
+        run: gitleaks git --redact --verbose .

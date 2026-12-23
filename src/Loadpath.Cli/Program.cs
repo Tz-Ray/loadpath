@@ -91,7 +91,9 @@ internal static class Program
         {
             ReportData data = new(study.Title, Name, study.Building, study.Joined, study.Model, study.Results, study.Checks)
             {
-                Notes = study.Notes, Findings = study.Findings, Date = DateTimeOffset.Now,
+                Notes = study.Notes,
+                Findings = study.Findings,
+                Date = DateTimeOffset.Now,
             };
             Write(report, s => CalculationReport.Write(s, data));
             progress.WriteLine($"wrote {report}");

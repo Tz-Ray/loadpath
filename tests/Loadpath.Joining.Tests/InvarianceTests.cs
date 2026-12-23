@@ -84,8 +84,11 @@ public class InvarianceTests
         Buildings.Draw(Buildings.Families.Single(f => f.Name == family).Draw, seed, sloppiness).Model;
 
     private static PhysicalModel Moved(PhysicalModel model, Func<Vec3, Vec3> point, Func<Vec3, Vec3> direction) =>
-        model with { Members = [.. model.Members.Select(
-            m => m with { Start = point(m.Start), End = point(m.End), Up = direction(m.Up) })] };
+        model with
+        {
+            Members = [.. model.Members.Select(
+            m => m with { Start = point(m.Start), End = point(m.End), Up = direction(m.Up) })]
+        };
 
     private static string[] Joints(JoinedModel model) =>
         [.. model.Joints().Select(j => string.Join(' ', j.Order(StringComparer.Ordinal))).Order(StringComparer.Ordinal)];

@@ -396,7 +396,8 @@ public class RuleTests
     {
         // The body stops 400 mm short of the column's face, but the axis ends on the column's.
         PhysicalMember beam = Make.Beam(
-            "G", new(0.16, 0, 3.85), new(5.45, 0, 3.85)) with { AxisStart = new(0, 0, 4), AxisEnd = new(6, 0, 4) };
+            "G", new(0.16, 0, 3.85), new(5.45, 0, 3.85)) with
+        { AxisStart = new(0, 0, 4), AxisEnd = new(6, 0, 4) };
 
         Assert.Equal("C2", Of(Make.Join(LeftColumn, RightColumn, beam), "G", MemberEnd.End).JoinedTo);
     }

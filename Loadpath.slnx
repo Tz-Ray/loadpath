@@ -1,11 +1,23 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Loadpath.Cli/Loadpath.Cli.csproj" />
     <Project Path="src/Loadpath.Frames/Loadpath.Frames.csproj" />
+    <Project Path="src/Loadpath.Ifc/Loadpath.Ifc.csproj" />
+    <Project Path="src/Loadpath.Joining/Loadpath.Joining.csproj" />
+    <Project Path="src/Loadpath.Loads/Loadpath.Loads.csproj" />
     <Project Path="src/Loadpath.Model/Loadpath.Model.csproj" />
     <Project Path="src/Loadpath.Numerics/Loadpath.Numerics.csproj" />
+    <Project Path="src/Loadpath.Report/Loadpath.Report.csproj" />
+    <Project Path="src/Loadpath.Steel/Loadpath.Steel.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Loadpath.Cli.Tests/Loadpath.Cli.Tests.csproj" />
     <Project Path="tests/Loadpath.Frames.Tests/Loadpath.Frames.Tests.csproj" />
+    <Project Path="tests/Loadpath.Ifc.Tests/Loadpath.Ifc.Tests.csproj" />
+    <Project Path="tests/Loadpath.Joining.Tests/Loadpath.Joining.Tests.csproj" />
+    <Project Path="tests/Loadpath.Loads.Tests/Loadpath.Loads.Tests.csproj" />
     <Project Path="tests/Loadpath.Numerics.Tests/Loadpath.Numerics.Tests.csproj" />
+    <Project Path="tests/Loadpath.Report.Tests/Loadpath.Report.Tests.csproj" />
+    <Project Path="tests/Loadpath.Steel.Tests/Loadpath.Steel.Tests.csproj" />
   </Folder>
 </Solution>

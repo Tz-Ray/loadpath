@@ -59,7 +59,8 @@ public class DegenerateTests
     public void Sections_without_dimensions_and_up_vectors_along_the_axis_do_no_harm()
     {
         PhysicalMember beam = Make.Beam(
-            "G", new(0.001, 0, 3), new(5, 0, 3), new IShape(0, double.NaN, 0, 0)) with { Up = Vec3.UnitX };
+            "G", new(0.001, 0, 3), new(5, 0, 3), new IShape(0, double.NaN, 0, 0)) with
+        { Up = Vec3.UnitX };
         JoinedModel model = Make.Join(beam, Make.Column("C", new(0, 0, 0), new(0, 0, 3)) with { Up = Vec3.Zero });
 
         Assert.Equal("C", RuleTests.Of(model, "G", MemberEnd.Start).JoinedTo);

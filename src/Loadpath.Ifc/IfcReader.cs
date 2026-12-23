@@ -13,10 +13,18 @@ public static class IfcReader
     /// <summary>Elements that may carry load but are no members, with the word for them.</summary>
     private static readonly Dictionary<string, string> Others = new()
     {
-        ["IFCWALL"] = "walls", ["IFCWALLSTANDARDCASE"] = "walls", ["IFCWALLELEMENTEDCASE"] = "walls", ["IFCSLAB"] = "slabs",
+        ["IFCWALL"] = "walls",
+        ["IFCWALLSTANDARDCASE"] = "walls",
+        ["IFCWALLELEMENTEDCASE"] = "walls",
+        ["IFCSLAB"] = "slabs",
         ["IFCSLABSTANDARDCASE"] =
-            "slabs", ["IFCSLABELEMENTEDCASE"] = "slabs", ["IFCPLATE"] = "plates", ["IFCPLATESTANDARDCASE"] = "plates",
-        ["IFCFOOTING"] = "footings", ["IFCPILE"] = "piles", ["IFCBUILDINGELEMENTPROXY"] = "elements without a class",
+            "slabs",
+        ["IFCSLABELEMENTEDCASE"] = "slabs",
+        ["IFCPLATE"] = "plates",
+        ["IFCPLATESTANDARDCASE"] = "plates",
+        ["IFCFOOTING"] = "footings",
+        ["IFCPILE"] = "piles",
+        ["IFCBUILDINGELEMENTPROXY"] = "elements without a class",
     };
 
     /// <summary>

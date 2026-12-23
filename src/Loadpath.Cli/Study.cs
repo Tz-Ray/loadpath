@@ -334,9 +334,17 @@ internal sealed class Study
         ProjectLoads p = project.Loads;
         LoadedFrame loaded = Loading.Apply(frame, m => physical[m.Source!].Role == MemberRole.Beam, m => physical[m.Source!].Storey, new LoadingOptions
         {
-            FloorDead = p.FloorDeadKPa * 1000, FloorLive = p.FloorLiveKPa * 1000, RoofDead = p.RoofDeadKPa * 1000, RoofLive = p.RoofLiveKPa * 1000,
-            Wind = p.WindKPa * 1000, SeismicCoefficient = p.SeismicCoefficient, SeismicExponent = p.SeismicExponent, Notional = p.Notional,
-            Span = p.Span, RigidFloors = p.RigidFloors, Openings = [.. p.Openings.Select(o => new Vec3(o[0], o[1], o[2]))],
+            FloorDead = p.FloorDeadKPa * 1000,
+            FloorLive = p.FloorLiveKPa * 1000,
+            RoofDead = p.RoofDeadKPa * 1000,
+            RoofLive = p.RoofLiveKPa * 1000,
+            Wind = p.WindKPa * 1000,
+            SeismicCoefficient = p.SeismicCoefficient,
+            SeismicExponent = p.SeismicExponent,
+            Notional = p.Notional,
+            Span = p.Span,
+            RigidFloors = p.RigidFloors,
+            Openings = [.. p.Openings.Select(o => new Vec3(o[0], o[1], o[2]))],
             Design = project.Method == DesignMethod.Lrfd ? Loadpath.Loads.Design.Lrfd : Loadpath.Loads.Design.Asd,
         });
         List<Combination> all = [.. loaded.Model.Combinations];

@@ -60,11 +60,11 @@ internal static class Buildings
         double[] xs = Lines(random.Next(4, 6), () => random.Between(5, 8));
         StoreyFrame.Draw(sketch,
             new(xs, Lines(random.Next(2, 4), () => random.Between(5, 8)), Lines(random.Next(3, 5), () => random.Between(3.5, 5)))
-        {
-            Transfer = random.Chance(0.7),
-            Mezzanine = random.Chance(0.7),
-            Bracings = random.Next(2),
-        });
+            {
+                Transfer = random.Chance(0.7),
+                Mezzanine = random.Chance(0.7),
+                Bracings = random.Next(2),
+            });
     }
 
     /// <summary>

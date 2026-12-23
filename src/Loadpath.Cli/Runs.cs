@@ -72,7 +72,9 @@ internal static class Runs
                 Member[] own = pieces[first..(i + 1)];
                 runs.Add(new(id, physical[member.Key], own, [.. from], end, own.All(p => floored.Contains(p.Id)), free)
                 {
-                    HeldAlongY = [.. alongY], HeldAlongZ = [.. alongZ], HeldFromTurning = [.. turning],
+                    HeldAlongY = [.. alongY],
+                    HeldAlongZ = [.. alongZ],
+                    HeldFromTurning = [.. turning],
                 });
                 first = i + 1;
                 from = [0];

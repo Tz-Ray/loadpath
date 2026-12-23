@@ -125,7 +125,9 @@ internal sealed class Study
         ReportProps(model, second);
         Step("second-order analysis");
 
-        List<Run> runs = Cli.Runs.Of(building, joined, model, loaded.Levels);
+        AnalysisResult[] gravity = [.. results.Where(r => r.Name is "D" or "L" or "Lr")];
+        List<Run> runs = Cli.Runs.Of(building, model, loaded.Levels, second, gravity, project.Method, IsChecked, findings);
+        Step($"{runs.Count} stretches between supports and braces");
         List<MemberCheck> checks = Check(model, runs, results, second);
         Step($"{checks.Count} members checked");
 
@@ -496,21 +498,23 @@ internal sealed class Study
             return [];
         }
         AnalysisResult[] service = [.. all.Where(r => IsService(r.Name))];
-        HashSet<string> names = [.. service.Select(r => r.Name)];
-        Run[] steel = [.. runs.Where(r => madeOf[r.Source.Id].Kind == MaterialKind.Steel && !openwork.Contains(r.Source.Id))];
+        Run[] steel = [.. runs.Where(r => IsChecked(r.Source.Id))];
         Dictionary<string, string> plate = model.Diaphragms.SelectMany(d => d.Nodes.Select(n => (n, d.Id))).ToDictionary(p => p.n, p => p.Id);
         MemberCheck?[] checks = new MemberCheck?[steel.Length];
         string?[] refused = new string?[steel.Length];
         Parallel.For(0, steel.Length, i =>
         {
             Run run = steel[i];
-            Demand[] demands = [.. strength.Select(r => new Demand(r.Name, run.Stations(r)))];
             // Two nodes of a rigid floor keep their distance, so a member between them has no axial force in the model, whatever it has in truth.
             bool hidden = run.Pieces.Any(p => plate.TryGetValue(p.Start, out string? floor) && floor == plate.GetValueOrDefault(p.End));
-            SteelMember member = Describe(run, demands, names) with { AxialForceUnknown = hidden ? $"the rigid floor hides the force along this {(run.Source.Role == MemberRole.Beam ? "beam" : "member")}" : null };
+            string? unknown = hidden ? $"the rigid floor hides the force along this {(run.Source.Role == MemberRole.Beam ? "beam" : "member")}" : null;
             try
             {
-                checks[i] = SteelChecks.Check(member, project.Method, demands, [.. service.Select(r => new Demand(r.Name, run.Stations(r)))]);
+                checks[i] = Check(run, service, strength, unknown);
+                if (run.Mirror is not null)
+                {
+                    checks[i] = Doubt(checks[i]!, Check(run.Mirror, service, strength, unknown));
+                }
             }
             catch (ArgumentException e)
             {
@@ -527,11 +531,41 @@ internal sealed class Study
         return [.. checks.OfType<MemberCheck>()];
     }
 
-    /// <param name="service">Names of the service combinations.</param>
-    private SteelMember Describe(Run run, Demand[] demands, HashSet<string> service)
+    /// <param name="unknown">Why the force along the member is not known, if that is so.</param>
+    private MemberCheck Check(Run run, AnalysisResult[] service, AnalysisResult[] strength, string? unknown)
     {
-        List<double> braces = [.. run.HeldAlongY.Concat(run.HeldFromTurning).Distinct().Order()];
-        IReadOnlyList<double> sideways = run.HeldAlongY;
+        Demand[] demands = [.. strength.Select(r => new Demand(r.Name, run.Stations(r)))];
+        (SteelMember member, Demand[] sagging) = Describe(run, demands, service);
+        return SteelChecks.Check(member with { AxialForceUnknown = unknown }, project.Method, demands, sagging);
+    }
+
+    /// <summary>
+    /// A member with an end that is not held well enough. If it is too weak even with a held end, that is all there is to say. If it is only
+    /// too weak without any hold there, nothing is proven either way, for a hold that is too soft still helps.
+    /// </summary>
+    private static MemberCheck Doubt(MemberCheck held, MemberCheck loose)
+    {
+        Check[] worse = [.. loose.Checks.Where(c => c.Outcome is Outcome.Failed or Outcome.NotChecked && held.Checks.Any(h => (h.Name, h.Clause, h.Outcome) == (c.Name, c.Clause, Outcome.Passed)))];
+        return worse.Length == 0 ? held : held with
+        {
+            Checks =
+            [
+                .. held.Checks,
+                new("Hold of the ends", "Appendix 6", null, Outcome.NotChecked,
+                    $"what an end is joined to does not hold it well enough. The other results are for ends that are held. Going on beyond that end for as long again, the member would not pass: {string.Join(", ", worse.Select(c => FormattableString.Invariant($"{c.Name} {(c.Ratio is null ? "not checked" : $"{c.Ratio:0.00}")}")))}",
+                    null, null, default, null, "", 0, []),
+            ],
+        };
+    }
+
+    /// <summary>Lattices and other materials carry load but are not checked.</summary>
+    private bool IsChecked(string member) => madeOf[member].Kind == MaterialKind.Steel && !openwork.Contains(member);
+
+    /// <summary>What the checks need to know about a run, and how it sags under the service combinations.</summary>
+    private (SteelMember Member, Demand[] Sagging) Describe(Run run, Demand[] demands, AnalysisResult[] service)
+    {
+        IReadOnlyList<double> braces = run.Braces;
+        double sideways = run.LengthAlongY;
         Member first = run.Pieces[0];
         if (project.Design.FloorsHoldBeams && run.Floored && first.Up.Z > 0.9 && run.Free is null)
         {
@@ -542,34 +576,38 @@ internal sealed class Study
             {
                 int parts = Math.Max(1, (int)Math.Ceiling(run.Length / 0.6));
                 braces = [.. Enumerable.Range(1, parts - 1).Select(i => i * run.Length / parts)];
-                sideways = braces;
+                sideways = Cli.Runs.Longest(braces, run.Length);
             }
         }
-        double cantilever = run.Free is null ? 1 : 0.5;
-        DeflectionFrom from = run.Free switch { null => DeflectionFrom.Chord, MemberEnd.Start => DeflectionFrom.End, _ => DeflectionFrom.Start };
         List<DeflectionLimit> limits = [];
+        List<Demand> sagging = [];
         if (run.Source.Role == MemberRole.Beam)
         {
             Limit(project.Design.LiveDeflection, "L", "Lr");
             Limit(project.Design.TotalDeflection, "D + L", "D + Lr", "D");
         }
-        return new SteelMember(run.Id, first.Section, first.Material, run.Length)
+        return (new SteelMember(run.Id, first.Section, first.Material, run.Length)
         {
-            Lx = Cli.Runs.Longest(run.HeldAlongZ, run.Length),
-            Ly = Cli.Runs.Longest(sideways, run.Length),
+            Lx = run.LengthAlongZ,
+            Ly = sideways,
             Lz = Cli.Runs.Longest(run.HeldFromTurning, run.Length),
             Braces = braces,
-            Cb = run.Free is null ? null : 1,
+            Cb = run.Free is null && !run.Mirrored ? null : 1,
             EffectiveNetArea = project.Design.NetAreaRatio * first.Section.Area,
             DeflectionLimits = limits,
-        };
+        }, [.. sagging]);
 
         void Limit(double? spanOver, params string[] combinations)
         {
-            string[] present = [.. combinations.Select(c => ServicePrefix + c).Where(service.Contains)];
+            AnalysisResult[] present = [.. service.Where(r => combinations.Contains(r.Name[ServicePrefix.Length..]))];
             if (spanOver is double over && present.Length > 0)
             {
-                limits.Add(new(cantilever * over, from, present));
+                // The check divides the length of the run. Where the span is another one, the divisor makes up for it.
+                SagSpan span = run.WorstSpan(present);
+                double ratio = run.Length / span.Reference;
+                DeflectionFrom from = !span.HeldTo ? DeflectionFrom.Start : !span.HeldFrom ? DeflectionFrom.End : DeflectionFrom.Chord;
+                limits.Add(new(over * (Math.Abs(ratio - 1) < 1e-9 ? 1 : ratio), from, [.. present.Select(r => r.Name)]));
+                sagging.AddRange(present.Select(r => new Demand(r.Name, run.Sag(r, span))));
             }
         }
     }
@@ -577,7 +615,7 @@ internal sealed class Study
     private void AddNotes(int combinations)
     {
         notes.Add($"Strength: {combinations} combinations of ASCE/SEI 7-16 for {(project.Method == DesignMethod.Lrfd ? "LRFD" : "ASD")}, analysed on the deflected structure with 80 % of the elastic stiffness, and less in bending for members that carry more than half of what their cross-section can (direct analysis method, chapter C of AISC 360-16), effective length factors of 1.");
-        notes.Add("Columns are checked between the points where something holds them in both directions. Beams that join a member hold it in the direction of their own axis.");
+        notes.Add($"Members are checked between the points where something holds them, through splices. A joint counts as a brace only if what is joined there is stiff enough, by {(project.Method == DesignMethod.Lrfd ? "2/0.75" : "2 times 2")} times what is needed at the least (appendix 6 of AISC 360-16, 6.1 b). Columns with joints that are too soft for this get the length that goes with the load at which they buckle in the frame. A beam is held up where its neighbours push it up under gravity loads, and its deflection is measured from there. The strength of braces, 1 to 2 % of the force they hold back, is not checked.");
         if (project.Joints.FloorsHeld)
         {
             notes.Add("Walls or a core that are not part of the model are taken to hold every rigid floor in place. What they have to resist is listed with the reactions.");

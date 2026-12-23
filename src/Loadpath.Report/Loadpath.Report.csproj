@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Loadpath.Report.Tests" />
+    <ProjectReference Include="../Loadpath.Joining/Loadpath.Joining.csproj" />
+    <ProjectReference Include="../Loadpath.Model/Loadpath.Model.csproj" />
+    <ProjectReference Include="../Loadpath.Steel/Loadpath.Steel.csproj" />
+  </ItemGroup>
+</Project>

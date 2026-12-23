@@ -163,6 +163,36 @@ public class FrameTests
         Assert.Equal(1, Math.Abs(middle.Y), 1e-9);
     }
 
+    /// <summary>
+    /// A push F at the tip of a cantilever bends it by L^3/(3 E I), with slopes whose squares add up to 2 L^5/(15 E^2 I^2). Their quotient
+    /// 2.5 E I/L^2 is Rayleigh's estimate of the buckling load, whose exact value is pi^2/4 = 2.467. All of this for one element and four.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Pushes_tell_stiffness_and_softening(int pieces)
+    {
+        const double Length = 5, Stiff = 200e9 * 8e-6;
+        Node a = Node("a", 0, 0, Freedoms.All), b = Node("b", 0, Length), c = Node("c", 1, Length);
+        FrameAnalysis analysis = new(Structure([a, b, c], [Member("m", a, b, Flat(0.01, 8e-6), Steel), Member("n", b, c, Flat(0.01, 8e-6), Steel)]), pieces);
+        Pushes pushes = analysis.Push([[new NodeLoad("b", Vec3.UnitX)], [new NodeLoad("b", new Vec3(0, 0, 1))]]);
+        double moved = Length * Length * Length / (3 * Stiff);
+        Near(moved, pushes.Flexibility[0][0], 1e-9);
+        Near(Length / (200e9 * 0.01), pushes.Flexibility[1][1], 1e-9);
+        Assert.Equal(0, pushes.Flexibility[0][1] / moved, 1e-9);
+
+        // The column stands with its z along X. The beam at its top turns with it by L^2/(2 E I), as a rigid body.
+        double[][] column = pushes.Softening([(0, 1), (0, 0)]), beam = pushes.Softening([(0, 0), (0, 1)]);
+        Near(2 * Math.Pow(Length, 5) / (15 * Stiff * Stiff), column[0][0], 1e-9);
+        Near(Math.Pow(Length * Length / (2 * Stiff), 2), beam[0][0], 1e-9);
+        Near(2.5 * Stiff / (Length * Length), pushes.Flexibility[0][0] / column[0][0], 1e-9);
+
+        // Twice the push moves everything twice as far.
+        Pushes twice = pushes.Mixed([[2, 0]]);
+        Near(4 * moved, twice.Flexibility[0][0], 1e-9);
+        Near(4 * column[0][0], twice.Softening([(0, 1), (0, 0)])[0][0], 1e-9);
+    }
+
     [Fact]
     public void Tension_does_not_buckle()
     {

@@ -11,7 +11,7 @@ namespace Loadpath.Frames;
 /// falls with the fourth power of the number of pieces. Lateral-torsional and torsional buckling of members and the
 /// stiffness of joints are not part of the analysis.
 /// </remarks>
-public sealed class FrameAnalysis
+public sealed partial class FrameAnalysis
 {
     /// <summary>Pivots smaller than this, relative to the original diagonal, mean that something is loose.</summary>
     private const double Loose = 1e-12;

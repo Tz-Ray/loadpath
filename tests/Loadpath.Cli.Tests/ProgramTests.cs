@@ -41,6 +41,47 @@ public sealed class ProgramTests : IDisposable
     [InlineData("fly", "a.ifc")]
     public void Refuses_what_it_does_not_understand(params string[] args) => Assert.Throws<UserException>(() => Run(args));
 
+    /// <summary>Nothing that was read is ever written over, whatever name it goes by, and two outputs never share a file.</summary>
+    [Fact]
+    public void Refuses_to_write_over_what_it_reads()
+    {
+        string portal = Path.Combine(folder, "portal.ifc"), project = Path.Combine(folder, "p.json"), sub = Path.Combine(folder, "sub");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "portal.ifc"), portal);
+        File.WriteAllText(project, "{}");
+        Directory.CreateDirectory(sub);
+        byte[] before = File.ReadAllBytes(portal);
+
+        Refused("--report", portal);
+        Refused("--viewer", portal);
+        Refused("--report", Path.Combine(sub, "..", "portal.ifc"));
+        Refused("--report", Path.Combine(folder, "PORTAL.ifc")); // one file on many systems
+        Refused("--project", project, "--report", project);
+        Refused("--report", Path.Combine(folder, "x"), "--viewer", Path.Combine(folder, "x"));
+        Refused("--report", folder);
+        Refused("--report", folder + Path.DirectorySeparatorChar);
+        Refused("--report", Path.Combine(folder, "nowhere", "r.xlsx"));
+        Assert.Throws<UserException>(() => Run("init", portal, "--project", folder));
+        Assert.Throws<UserException>(() => Run("init", portal, "--project", portal));
+        if (!OperatingSystem.IsWindows()) // where links need special rights
+        {
+            File.CreateSymbolicLink(Path.Combine(folder, "link.xlsx"), portal);
+            Directory.CreateSymbolicLink(Path.Combine(folder, "again"), folder);
+            Refused("--report", Path.Combine(folder, "link.xlsx"));
+            Refused("--report", Path.Combine(folder, "again", "portal.ifc"));
+            Refused("--report", Path.Combine(folder, "again", "again", "x"), "--viewer", Path.Combine(folder, "x"));
+        }
+        Assert.Equal(before, File.ReadAllBytes(portal));
+        Assert.Equal("{}", File.ReadAllText(project));
+        Assert.Empty(Directory.GetFiles(folder, "*part*", SearchOption.TopDirectoryOnly));
+
+        void Refused(params string[] options)
+        {
+            using StringWriter progress = new();
+            Assert.Throws<UserException>(() => Program.Execute(["check", portal, .. options], TextWriter.Null, progress));
+            Assert.Empty(progress.ToString()); // before any work, not after
+        }
+    }
+
     [Fact]
     public void A_wrong_unit_is_named_as_the_likely_cause()
     {

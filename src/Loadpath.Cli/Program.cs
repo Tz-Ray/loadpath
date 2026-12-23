@@ -102,10 +102,12 @@ internal static class Program
             {
                 throw new UserException($"{projectFile} exists already and is not overwritten");
             }
-            Write(projectFile, s => s.Write(Encoding.UTF8.GetBytes(Draft(Read(file, progress)).Write())));
+            OutputFile.Check([file], [projectFile]);
+            OutputFile.Write(projectFile, s => s.Write(Encoding.UTF8.GetBytes(Draft(Read(file, progress)).Write())));
             output.WriteLine($"Wrote {projectFile}. Check the loads and materials in it.");
             return Fine;
         }
+        OutputFile.Check([file, projectFile], [options.GetValueOrDefault("--report"), options.GetValueOrDefault("--viewer")]);
         Project project = projectFile is null ? new Project() : Project.Read(projectFile);
         PhysicalModel building = Read(file, progress);
         return args[0] == "joints" ? Joints(building, project, output) : Check(building, project, options, output, progress);
@@ -122,13 +124,13 @@ internal static class Program
                 Findings = study.Findings,
                 Date = DateTimeOffset.Now,
             };
-            Write(report, s => CalculationReport.Write(s, data));
+            OutputFile.Write(report, s => CalculationReport.Write(s, data));
             progress.WriteLine($"wrote {report}");
         }
         if (options.TryGetValue("--viewer", out string? viewer))
         {
             string page = ViewerData.Page(study);
-            Write(viewer, s => s.Write(Encoding.UTF8.GetBytes(page)));
+            OutputFile.Write(viewer, s => s.Write(Encoding.UTF8.GetBytes(page)));
             progress.WriteLine($"wrote {viewer}");
         }
         Summary.Write(study, output);
@@ -190,24 +192,6 @@ internal static class Program
             throw new UserException($"cannot read {file}: {e.Message}");
         }
         throw new UserException($"{file} has no beams, columns or braces that could be read");
-    }
-
-    /// <summary>Writes a file in one go, so that a failure never leaves half of one behind.</summary>
-    private static void Write(string path, Action<Stream> write)
-    {
-        string part = path + ".part";
-        try
-        {
-            using (FileStream stream = File.Create(part))
-            {
-                write(stream);
-            }
-            File.Move(part, path, overwrite: true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            throw new UserException($"cannot write {path}: {e.Message}");
-        }
     }
 
     private static (string File, Dictionary<string, string> Options) Parse(string[] args, params string[] allowed)

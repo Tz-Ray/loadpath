@@ -18,7 +18,7 @@ defaults and the materials it found, to be edited.
     "seismicExponent": 1,           // ... in proportion to weight × height to this power
     "notional": 0.002,              // share of the gravity load that acts sideways when there is no wind or earthquake: columns out of plumb
     "span": "auto",                 // "oneWay": floors span the shorter way; "twoWay": they rest on the nearest beam; "auto": see below
-    "rigidFloors": true,            // floors do not change shape in their own plane
+    "rigidFloors": true,            // floors do not change shape in their own plane; see below
     "openings": [[12.5, 3.0, 4.2]]  // a point in each bay without a floor, such as stairs
   },
   "joints": {
@@ -44,6 +44,11 @@ Units are part of the names. A name that is not known is an error, so a misspelt
 
 **Floors.** With "auto", a floor spans the shorter way across bays more than 1.5 times as long as wide, and otherwise rests on
 the nearest beam.
+
+**Rigid floors.** A floor that keeps its shape takes up the forces along the beams in it, so the analysis finds none there. Whatever
+goes through these beams in truth, such as wind on its way to a brace, is not known, and the check of each is left open at that
+point: it is "not fully checked", and the building is not counted as passed. With `false` the floors carry nothing sideways, the
+beams take it all, and they are checked for it.
 
 **Joints.** With "auto", all joints start out pinned. If a part of the frame can then move freely, or would buckle under its loads,
 the program looks at how it moves and makes rigid the joints that turn most. Each time it says how many, where and why. Where

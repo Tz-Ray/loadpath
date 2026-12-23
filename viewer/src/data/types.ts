@@ -27,6 +27,8 @@ export interface Check {
     equation?: string;
     combination: string;
     at: number;
+    /** Everything but the force along the member was checked and passed. That force is not in the results. */
+    butForAxialForce?: boolean;
     reason: string;
 }
 

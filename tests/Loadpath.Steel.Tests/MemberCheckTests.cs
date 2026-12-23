@@ -268,6 +268,29 @@ public class MemberCheckTests
         Assert.Throws<ArgumentException>(() => Lrfd(Beam, mixedUp));
     }
 
+    [Fact]
+    public void A_force_nobody_knows_is_not_a_force_of_zero()
+    {
+        SteelMember hidden = Beam with { AxialForceUnknown = "the floor hides it" };
+        MemberCheck result = SteelChecks.Check(hidden, DesignMethod.Lrfd, [EvenLoad(30e3)], [EvenLoad(20e3, 0.010)]);
+        Assert.Equal((Outcome.NotChecked, true), (result.Outcome, result.PassedButForAxialForce));
+        Assert.Equal("the floor hides it", result.Named("Axial force").Reason);
+        Assert.DoesNotContain(result.Checks, c => c.Reason.Contains("no combination", StringComparison.Ordinal) && c.Clause is "D2" or "E" or "H1");
+
+        // A part of the force that is known is still checked, and a failure stays one.
+        Demand pushed = EvenLoad(30e3);
+        pushed = pushed with { Stations = [.. pushed.Stations.Select(s => s with { Forces = s.Forces with { N = -100e3 } })] };
+        MemberCheck partly = SteelChecks.Check(hidden, DesignMethod.Lrfd, [pushed], [EvenLoad(20e3, 0.010)]);
+        Assert.Contains(partly.Checks, c => c.Clause == "E3" && c.Ratio > 0);
+        Assert.Equal((Outcome.NotChecked, true), (partly.Outcome, partly.PassedButForAxialForce));
+        MemberCheck failed = SteelChecks.Check(hidden, DesignMethod.Lrfd, [EvenLoad(300e3)], [EvenLoad(20e3, 0.010)]);
+        Assert.Equal((Outcome.Failed, false), (failed.Outcome, failed.PassedButForAxialForce));
+
+        // Anything else that is missing is another matter.
+        Assert.False(SteelChecks.Check(hidden with { DeflectionLimits = null }, DesignMethod.Lrfd, [EvenLoad(30e3)]).PassedButForAxialForce);
+        Assert.False(SteelChecks.Check(Beam, DesignMethod.Lrfd, [EvenLoad(30e3)], [EvenLoad(20e3, 0.010)]).PassedButForAxialForce);
+    }
+
     /// <summary>Pns of C2.3: all of the section, or its effective area where plates are slender.</summary>
     [Fact]
     public void The_cross_section_carries_its_yield_load_unless_plates_buckle()

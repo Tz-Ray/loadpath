@@ -24,7 +24,7 @@ internal sealed class MembersSheet
         [
             new("Member", 26, Look.Strong), new("Role", 9, Look.Text), new("Storey", 14, Look.Text), new("Section", 16, Look.Text),
             new("Material", 12, Look.Text), new("Ratio", 10, Look.Ratio), new("Result", 12, Look.Text), new("Governing check", 38, Look.Text),
-            new("Clause", 8, Look.Text), new("Worst case", 34, Look.Text), new("Calculation", 12, Look.Text), new("Not checked", 44, Look.Text),
+            new("Clause", 8, Look.Text), new("Worst case", 34, Look.Text), new("Calculation", 12, Look.Text), new("Not checked", 64, Look.Text),
             new("Identifier", 28, Look.Muted),
         ]);
 
@@ -127,7 +127,7 @@ internal sealed class MembersSheet
 
         sheet.Write(Remark, check is null
             ? "The member was not checked at all."
-            : string.Join(", ", check.Checks.Where(c => c.Outcome == Outcome.NotChecked).Select(c => c.Name)), Look.Text);
+            : string.Join("; ", check.Checks.Where(c => c.Outcome == Outcome.NotChecked).Select(c => $"{c.Name}: {c.Reason}")), Look.Text);
         sheet.Write(Id, label.Id, Look.Muted);
 
         string InBlock(int column) => Address.On(block!.Sheet, Address.Range(column, block.ChecksFrom, column, block.ChecksTo));

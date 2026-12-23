@@ -206,6 +206,10 @@ internal static class ViewerData
             json.WriteString("combination", shown.Combination);
             json.WritePropertyName("at");
             Number(shown.At - from);
+            if (check.PassedButForAxialForce)
+            {
+                json.WriteBoolean("butForAxialForce", true);
+            }
             json.WriteString("reason", check.Outcome == Outcome.NotChecked && unchecked_ is not null ? $"{unchecked_.Name}: {unchecked_.Reason}" : shown.Reason);
             json.WriteEndObject();
         }

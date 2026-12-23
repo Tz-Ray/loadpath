@@ -119,7 +119,7 @@ export function parse(text: string): Doc {
                 check: optional(
                     record({
                         outcome: oneOf('Passed', 'Failed', 'NotChecked', 'NotRequired'), ratio: optional(number), name: string, clause: string,
-                        equation: optional(string), combination: string, at: number, reason: string,
+                        equation: optional(string), combination: string, at: number, butForAxialForce: optional(boolean), reason: string,
                     }),
                 ),
             }),

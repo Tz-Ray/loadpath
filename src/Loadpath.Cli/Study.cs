@@ -114,7 +114,7 @@ internal sealed class Study
         Step("second-order analysis");
 
         List<Run> runs = Cli.Runs.Of(building, joined, model, loaded.Levels);
-        List<MemberCheck> checks = Check(runs, results, second);
+        List<MemberCheck> checks = Check(model, runs, results, second);
         Step($"{checks.Count} members checked");
 
         Combination heaviest = Heaviest(model);
@@ -472,7 +472,7 @@ internal sealed class Study
         }),
     };
 
-    private List<MemberCheck> Check(List<Run> runs, List<AnalysisResult> all, AnalysisResult[] strength)
+    private List<MemberCheck> Check(AnalysisModel model, List<Run> runs, List<AnalysisResult> all, AnalysisResult[] strength)
     {
         if (strength.Length == 0)
         {
@@ -481,15 +481,19 @@ internal sealed class Study
         AnalysisResult[] service = [.. all.Where(r => IsService(r.Name))];
         HashSet<string> names = [.. service.Select(r => r.Name)];
         Run[] steel = [.. runs.Where(r => madeOf[r.Source.Id].Kind == MaterialKind.Steel && !openwork.Contains(r.Source.Id))];
+        Dictionary<string, string> plate = model.Diaphragms.SelectMany(d => d.Nodes.Select(n => (n, d.Id))).ToDictionary(p => p.n, p => p.Id);
         MemberCheck?[] checks = new MemberCheck?[steel.Length];
         string?[] refused = new string?[steel.Length];
         Parallel.For(0, steel.Length, i =>
         {
             Run run = steel[i];
             Demand[] demands = [.. strength.Select(r => new Demand(r.Name, run.Stations(r)))];
+            // Two nodes of a rigid floor keep their distance, so a member between them has no axial force in the model, whatever it has in truth.
+            bool hidden = run.Pieces.Any(p => plate.TryGetValue(p.Start, out string? floor) && floor == plate.GetValueOrDefault(p.End));
+            SteelMember member = Describe(run, demands, names) with { AxialForceUnknown = hidden ? $"the rigid floor hides the force along this {(run.Source.Role == MemberRole.Beam ? "beam" : "member")}" : null };
             try
             {
-                checks[i] = SteelChecks.Check(Describe(run, demands, names), project.Method, demands, [.. service.Select(r => new Demand(r.Name, run.Stations(r)))]);
+                checks[i] = SteelChecks.Check(member, project.Method, demands, [.. service.Select(r => new Demand(r.Name, run.Stations(r)))]);
             }
             catch (ArgumentException e)
             {

@@ -19,7 +19,12 @@ internal static class Summary
             Line($"Slowest vibration {s.Vibration[0].Frequency:0.00} Hz. {(s.Buckling.Count > 0 ? $"Buckles at {s.Buckling[0].Factor.ToString("0.0", CultureInfo.InvariantCulture)} times {s.BucklingUnder}." : "")}");
         }
         ILookup<Verdict, string> members = s.Verdicts.ToLookup(v => v.Value, v => v.Key);
-        Line($"Members checked: {Count(Verdict.Passed)} passed, {Count(Verdict.Failed)} failed, {Count(Verdict.Partly)} not fully checked; {Count(Verdict.Unchecked)} not checked at all");
+        int hidden = Count(Verdict.AxialForceHidden);
+        Line($"Members checked: {Count(Verdict.Passed)} passed, {Count(Verdict.Failed)} failed, {hidden + Count(Verdict.Partly)} not fully checked; {Count(Verdict.Unchecked)} not checked at all");
+        if (hidden > 0)
+        {
+            Line($"{hidden} of those not fully checked passed all but one thing: a rigid floor hides the force along them. \"rigidFloors\": false in the project file shows it.");
+        }
         if (Count(Verdict.Absent) > 0)
         {
             Line($"{Count(Verdict.Absent)} more could not be analysed.");

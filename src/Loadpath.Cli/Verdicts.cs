@@ -9,7 +9,10 @@ internal enum Verdict
     Passed,
     Failed,
 
-    /// <summary>Something that was needed was not checked, or a part of the member was not.</summary>
+    /// <summary>All was checked and passed but for the axial force, which a rigid floor hides.</summary>
+    AxialForceHidden,
+
+    /// <summary>Something else that was needed was not checked, or a part of the member was not.</summary>
     Partly,
 
     /// <summary>It carries load, but no check is made: concrete, timber, lattice joists.</summary>
@@ -34,5 +37,6 @@ internal static class Verdicts
         : parts.Any(c => c?.Outcome == Outcome.Failed) ? Verdict.Failed
         : parts.All(c => c is null) ? Verdict.Unchecked
         : parts.All(c => c?.Outcome == Outcome.Passed) ? Verdict.Passed
+        : parts.All(c => c is not null && (c.Outcome == Outcome.Passed || c.PassedButForAxialForce)) ? Verdict.AxialForceHidden
         : Verdict.Partly;
 }

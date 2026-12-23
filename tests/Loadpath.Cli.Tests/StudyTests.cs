@@ -80,7 +80,7 @@ public class StudyTests
         Near(load * Bay * Bay / 8, bending.Demand!.Value, 2e-3);
         // The floor holds its top flange, so it reaches its plastic moment.
         Near(0.9 * 355e6 * Sections.Of("", Light).Zy, bending.Capacity!.Value, 1e-9);
-        Assert.Equal(Outcome.Passed, check.Outcome);
+        Assert.True(check.PassedButForAxialForce);
 
         double span = Bay;
         double sag = 5 * 2000 * (Bay / 2) * Math.Pow(span, 4) / (384 * 200e9 * Sections.Of("", Light).Iy);
@@ -242,7 +242,9 @@ public class StudyTests
             Assert.InRange(member.GetProperty("start").GetInt32(), 0, nodes - 1);
             Assert.InRange(member.GetProperty("section").GetInt32(), 0, root.GetProperty("sections").GetArrayLength() - 1);
             JsonElement check = member.GetProperty("check");
-            Assert.True(check.GetProperty("outcome").GetString() == "Passed", $"{member.GetProperty("name")}: {check}");
+            bool beam = member.GetProperty("role").GetString() == "Beam"; // the rigid floor hides what force it has along its axis
+            Assert.True(check.GetProperty("outcome").GetString() == (beam ? "NotChecked" : "Passed"), $"{member.GetProperty("name")}: {check}");
+            Assert.Equal(beam, check.TryGetProperty("butForAxialForce", out JsonElement hidden) && hidden.GetBoolean());
         }
         foreach (JsonElement result in root.GetProperty("results").EnumerateArray())
         {
@@ -311,6 +313,27 @@ public class StudyTests
 
         // Members as short as pencils: the unit is wrong, whatever came out.
         Assert.False((whole with { Building = house with { Members = [.. house.Members.Select(m => m with { End = m.Start + 0.01 * (m.End - m.Start) })] } }).AllPassed);
+    }
+
+    /// <summary>A beam in a rigid floor has no force along its axis in the model. That is not the same as having none.</summary>
+    [Fact]
+    public void Forces_that_a_rigid_floor_hides_are_not_checked()
+    {
+        StudyResult rigid = Study.Run(House(), Plain);
+        foreach (MemberCheck beam in rigid.Checks.Where(c => rigid.Runs.Single(r => r.Id == c.Member).Source.Role == MemberRole.Beam))
+        {
+            Assert.Equal((Outcome.NotChecked, true), (beam.Outcome, beam.PassedButForAxialForce));
+            Assert.Contains(beam.Checks, c => c.Reason == "the rigid floor hides the force along this beam");
+            Assert.DoesNotContain(beam.Checks, c => c.Reason.Contains("no combination puts the member in", StringComparison.Ordinal));
+        }
+        Assert.All(rigid.Checks.Where(c => !c.Member.StartsWith('G') && !c.Member.StartsWith('E') && !c.Member.StartsWith('S')), c => Assert.Equal(Outcome.Passed, c.Outcome));
+        Assert.False(rigid.AllPassed);
+        Assert.Contains("Members checked: 12 passed, 0 failed, 10 not fully checked; 0 not checked at all", Summed(rigid), StringComparison.Ordinal);
+        Assert.Contains("10 of those not fully checked passed all but one thing: a rigid floor hides the force along them", Summed(rigid), StringComparison.Ordinal);
+
+        // Without the plate the girder beside a brace is pushed, and that is checked.
+        StudyResult soft = Study.Run(House(), Loose);
+        Assert.Contains(soft.Checks.Single(c => c.Member == "G0/1").Checks, c => c.Clause.StartsWith("E3", StringComparison.Ordinal) && c.Demand > 1000);
     }
 
     /// <summary>C2.3(b) by hand: a mast under 0.7 of its yield load and a push at its top, bent with 0.8 tau_b of its stiffness.</summary>

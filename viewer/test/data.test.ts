@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { frame, sizesFor } from '../sample/frame.mjs';
-import { brief, hull, Model, statusOf } from '../src/data/model.ts';
+import { brief, hull, Model, statusOf, type Summary } from '../src/data/model.ts';
 import { DataError, parse } from '../src/data/parse.ts';
 import type { Check, Doc, Finding } from '../src/data/types.ts';
 import { add, distance, length, median, scale, sub } from '../src/math.ts';
@@ -10,6 +10,7 @@ import { balance, byDoubt, forceDiagrams, jointStory, nearestOn, reactionArrows,
 import { LIGHT } from '../src/scene/look.ts';
 import { createState } from '../src/state.ts';
 import { alike } from '../src/ui/findings.ts';
+import { outcome } from '../src/ui/overview.ts';
 
 const text = JSON.stringify(frame({ baysX: 3, baysY: 2, storeys: 3 }));
 const sample = (): Doc => JSON.parse(text) as Doc;
@@ -76,10 +77,23 @@ test('not checked is never passed', () => {
     assert.equal(statusOf(undefined), 'unchecked');
     assert.equal(statusOf(check('NotChecked', 0.4)), 'unchecked');
     assert.equal(statusOf(check('NotRequired')), 'exempt');
+    // A force that a rigid floor hides is told apart from checks that are missing for other reasons, but it is no pass.
+    assert.equal(statusOf({ ...check('NotChecked', 0.4), butForAxialForce: true }), 'partly');
+    assert.equal(statusOf({ ...check('NotChecked'), butForAxialForce: true }), 'unchecked');
+    assert.equal(statusOf({ ...check('NotChecked', 1.2), butForAxialForce: true }), 'failed');
     assert.equal(statusOf(check('Passed', 1)), 'passed');
     assert.equal(statusOf(check('Failed')), 'failed');
     // Whatever the outcome says, more than the capacity is a failure.
     assert.equal(statusOf(check('Passed', 1.01)), 'failed');
+});
+
+test('the headline never claims more than was checked', () => {
+    const say = (numbers: Partial<Summary>): string => outcome({ members: 10, pieces: 12, failed: 0, unchecked: 0, partly: 0, worst: null, ...numbers });
+    assert.equal(say({}), 'Every member passes.');
+    assert.equal(say({ failed: 1, partly: 3 }), '1 member fails a check.');
+    assert.equal(say({ unchecked: 4 }), 'The 6 members that were checked pass. 4 were not checked.');
+    assert.equal(say({ partly: 3 }), 'No check fails, but some are open.');
+    assert.equal(say({ partly: 3, unchecked: 1 }), 'No check fails, but some are open. 1 was not checked.');
 });
 
 test('pieces of a member are gathered in order, whatever their order in the document', () => {

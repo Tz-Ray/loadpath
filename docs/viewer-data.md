@@ -34,6 +34,7 @@ kg) with Z up. Places are rounded to a tenth of a millimetre, other numbers to s
         "outcome": "Passed",                     // or Failed, NotChecked, NotRequired
         "ratio": 0.83?,                          // also with NotChecked, if another check of the member did give one
         "name": "Flexure about x", "clause": "F2", "equation": "F2-2"?, "combination": "1.2D + 1.6L", "at": 3.1,
+        "butForAxialForce": true?,               // only with NotChecked: all else passed, but a rigid floor hides the force along the member
         "reason": ""                             // why it was not checked
       }?
     }

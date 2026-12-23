@@ -35,7 +35,8 @@ internal static class Program
               Loads the frame, analyses it and checks every steel member against AISC 360-16.
 
         Exit status of check: 0 if every member in the file was read, checked and passed; 1 if anything else came out, which
-        includes members that are not of steel, are drawn twice, or are joined to nothing; 2 if the building could not be analysed or something in the command is wrong; 3 if loadpath
+        includes members that are not of steel, are drawn twice, are joined to nothing, or lie in a rigid floor that hides a
+        part of their forces; 2 if the building could not be analysed or something in the command is wrong; 3 if loadpath
         itself made a mistake. joints ends with 0 if every member end was joined to something, otherwise with 1.
         """;
 

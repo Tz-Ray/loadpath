@@ -70,7 +70,7 @@ function check(context: Context, p: Physical): HTMLElement {
     const reasons = new Set(p.pieces.map((i) => model.piece(i).check).filter((k) => k?.reason).map((k) => k!.reason));
     for (const reason of reasons) parts.push(h('p', {}, reason));
     if (p.pieces.some((i) => !model.piece(i).check)) parts.push(h('p', {}, 'The file has no check for this member.'));
-    if (p.status === 'unchecked' && p.ratio !== null) parts.push(h('p', { class: 'quiet' }, 'The ratio is of the checks that were made. Others are missing, so this is not a pass.'));
+    if ((p.status === 'unchecked' || p.status === 'partly') && p.ratio !== null) parts.push(h('p', { class: 'quiet' }, 'The ratio is of the checks that were made. Others are missing, so this is not a pass.'));
     if (p.pieces.length > 1) {
         // Pieces that are checked as one all carry the same ratio. Then there is nothing to list.
         const words = p.pieces.map((i) => {

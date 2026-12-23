@@ -54,6 +54,11 @@ internal sealed class MemberChecker
     {
         if (_member.Material.Fy > 0)
         {
+            if (_member.AxialForceUnknown is string why)
+            {
+                _checks.Add(Unchecked(MemberCheck.AxialForce, "H1", why));
+            }
+
             Tension();
             Compression();
             Bending();
@@ -77,7 +82,7 @@ internal sealed class MemberChecker
         Peak peak = Largest(_strength, f => f.N);
         if (peak.Value <= _noForce)
         {
-            _checks.Add(NotRequired("Tension", "D2", "no combination puts the member in tension"));
+            NotRequiredIfKnown("Tension", "D2", "no combination puts the member in tension");
             return;
         }
 
@@ -101,6 +106,15 @@ internal sealed class MemberChecker
         }
     }
 
+    /// <summary>That there is no axial force can only be said if it is known.</summary>
+    private void NotRequiredIfKnown(string name, string clause, string reason)
+    {
+        if (_member.AxialForceUnknown is null)
+        {
+            _checks.Add(NotRequired(name, clause, reason));
+        }
+    }
+
     private LimitState RuptureOf(Step area) => _basis.State("rupture in tension", "D2",
         Let("PntR", (_basis.Fu * area).By("D2-2"), Unit.Newton, "nominal strength, rupture in tension"), _basis.Rupture);
 
@@ -109,7 +123,7 @@ internal sealed class MemberChecker
         Peak peak = Largest(_strength, f => -f.N);
         if (peak.Value <= _noForce)
         {
-            _checks.Add(NotRequired("Compression", "E", "no combination puts the member in compression"));
+            NotRequiredIfKnown("Compression", "E", "no combination puts the member in compression");
             return;
         }
 
@@ -357,7 +371,7 @@ internal sealed class MemberChecker
             [.. _strength.SelectMany(combination => _segments.SelectMany(segment => Interactions(combination, segment)))];
         if (all.Length == 0)
         {
-            _checks.Add(NotRequired(Name, "H1", "no combination has forces that need to be taken together"));
+            NotRequiredIfKnown(Name, "H1", "no combination has forces that need to be taken together");
         }
         else if (all.FirstOrDefault(i => i.Missing is not null) is { Missing: string reason })
         {

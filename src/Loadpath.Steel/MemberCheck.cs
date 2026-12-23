@@ -37,6 +37,9 @@ public sealed record MemberCheck(string Member, DesignMethod Method, IReadOnlyLi
 {
     public const string Specification = "ANSI/AISC 360-16";
 
+    /// <summary>Name of the entry that stands for an axial force the analysis did not find.</summary>
+    internal const string AxialForce = "Axial force";
+
     public Check? Governing => Checks.FirstOrDefault(check => check.Governs);
 
     /// <summary>Failed if anything failed, passed only if everything needed was checked and passed.</summary>
@@ -44,4 +47,9 @@ public sealed record MemberCheck(string Member, DesignMethod Method, IReadOnlyLi
         => Checks.Any(check => check.Outcome == Outcome.Failed) ? Outcome.Failed
         : Checks.Any(check => check.Outcome == Outcome.NotChecked) || Governing is null ? Outcome.NotChecked
         : Outcome.Passed;
+
+    /// <summary>Whether all was checked and passed but for an axial force that the analysis did not find. This is not a pass.</summary>
+    public bool PassedButForAxialForce
+        => Outcome == Outcome.NotChecked && Governing is not null
+        && Checks.All(check => check.Outcome != Outcome.NotChecked || check.Name == AxialForce);
 }

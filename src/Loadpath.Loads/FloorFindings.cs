@@ -26,7 +26,7 @@ internal sealed class FloorFindings(AnalysisModel frame, IReadOnlyList<Level> le
         List<Finding> findings = [];
         if (levels.All(l => l.Bays.Count == 0))
         {
-            findings.Add(new(Severity.Error, "no-bays", "", "No beams enclose an area, so no floor load could be placed. Only the frame's own weight acts."));
+            findings.Add(new(Severity.Error, "no-bays", "", "No beams enclose an area, so no floor or roof load could be placed. The frame carries only its own weight."));
         }
         HashSet<Idle> told = [];
         findings.AddRange(Bare(told));
@@ -134,7 +134,7 @@ internal sealed class FloorFindings(AnalysisModel frame, IReadOnlyList<Level> le
 
     private string Source(string member) => members[member].Source ?? member;
 
-    /// <summary>"3 beams, 12.5 m long together (A, B, C)".</summary>
+    /// <summary>"3 beams of 12.5 m in all (A, B, C)".</summary>
     private string Beams(IReadOnlyList<Idle> idle, bool named = true)
     {
         int count = idle.DistinctBy(i => Source(i.Member)).Count();

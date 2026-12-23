@@ -30,7 +30,7 @@ dotnet run -c Release --project src/Loadpath.Cli -- \
 ## What it does with a real building
 
 The picture shows the clinic from buildingSMART's sample files, drawn in Revit by others. The file has shapes, but no loads, no
-supports and no word on which joints are stiff. With the default loads, loadpath says:
+supports and no word on which joints are stiff. With the default loads, loadpath says after half a minute on GitHub's build machine:
 
 - All 933 members are read, and all 1,862 ends of those it can use are joined. Two members are left out because they are drawn twice.
 - With pinned joints the frame would fold up. 40 joints have to be rigid, and it lists them.

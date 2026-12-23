@@ -1,0 +1,23 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.cs]
+indent_size = 4
+max_line_length = 130
+csharp_style_namespace_declarations = file_scoped:error
+csharp_style_var_for_built_in_types = false:silent
+# Matrices are arrays, and small structs of numbers are compared by value on purpose.
+dotnet_diagnostic.CA1814.severity = none
+dotnet_diagnostic.CA1819.severity = none
+
+[tests/**.cs]
+# Test names read as sentences.
+dotnet_diagnostic.CA1707.severity = none
+
+[*.{json,csproj,props,slnx,yml}]
+indent_size = 2

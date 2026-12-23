@@ -1,0 +1,13 @@
+bin/
+obj/
+.vs/
+.idea/
+.vscode/
+*.user
+TestResults/
+BenchmarkDotNet.Artifacts/
+/data/
+*.xlsx
+.env
+.claude/
+node_modules/

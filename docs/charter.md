@@ -1,7 +1,13 @@
-# Charter: a structural analysis engine for building models
+# Charter: loadpath
+
+A structural analysis engine that starts from a building file.
 
 **Goal.** Read a building from an open BIM file (IFC), work out how it carries its loads, check every member against
 published design equations, and hand back a calculation report an engineer can follow line by line. In C# on .NET.
+
+**What is new in it.** Frame solvers are plentiful. No open tool was found that turns the *drawn* frame of a building file
+into a *connected* one and says, for every member end, what it was joined to, how far it had to move, by which rule, and
+what is still loose. Loadpath does that, and measures how often it is right (see [research.md](research.md), section 6).
 
 **What makes it hard**
 - 3-D frame finite elements, sparse direct solvers written from scratch, second-order (P-Delta) effects, buckling and

@@ -123,6 +123,22 @@ public class LoadingTests
         Assert.Contains(frame.Notes, n => n.Contains("wind", StringComparison.Ordinal) && n.StartsWith("Out-of-plumb", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false, "floor-not-rigid", Severity.Note)]
+    [InlineData(true, "floor-not-held", Severity.Warning)] // Somebody relies on walls that do nothing here.
+    public void Says_which_floors_are_no_plates(bool held, string code, Severity severity)
+    {
+        AnalysisModel tower = Tower();
+        (double top, double far) = (tower.Nodes.Max(n => n.Position.Z), tower.Nodes.Max(n => n.Position.X));
+        AnalysisModel sloping = tower with { Nodes = [.. tower.Nodes.Select(n => n.Position.Z == top && n.Position.X == far ? n with { Position = new(far, n.Position.Y, top + 0.4) } : n)] };
+        LoadingOptions options = new() { FloorLive = 1000, RoofLive = 1000, FloorsHeld = held };
+        LoadedFrame frame = Loading.Apply(sloping, m => m.Id[0] == 'b', _ => null, options);
+        Finding finding = Assert.Single(frame.Findings, f => f.Code.StartsWith("floor-not", StringComparison.Ordinal));
+        Assert.Equal((code, severity), (finding.Code, finding.Severity));
+        Assert.Equal(frame.Levels.Count(l => l.IsFlat), frame.Model.Diaphragms.Count);
+        Assert.DoesNotContain(Loading.Apply(tower, m => m.Id[0] == 'b', _ => null, options).Findings, f => f.Code == code);
+    }
+
     [Fact]
     public void Says_when_there_is_no_floor()
     {

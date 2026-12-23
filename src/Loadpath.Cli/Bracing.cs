@@ -104,7 +104,7 @@ internal sealed class Bracing
             .Select(node => (Node: node, Item: (l.Piece, Line.Axis(l.Piece, at).Normalized(), i))))).ToLookup(p => p.Node, p => p.Item);
         lies = new bool[model.Members.Count];
         compression = [.. strength.Select(_ => new (double, double)[model.Members.Count])];
-        bending = [.. model.Members.Select(m => strength.Max(r => r.Members[m.Id].Stations.Max(s => Math.Abs(s.Forces.My))))];
+        bending = [.. model.Members.Select(m => strength.Select(r => r.Members[m.Id].Stations.Max(s => Math.Abs(s.Forces.My))).DefaultIfEmpty(0).Max())];
         foreach (Line line in lines)
         {
             foreach (Link link in line.Links)

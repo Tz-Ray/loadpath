@@ -75,6 +75,11 @@ goes through these beams in truth, such as wind on its way to a brace, is not kn
 point: it is "not fully checked", and the building is not counted as passed. With `false` the floors carry nothing sideways, the
 beams take it all, and they are checked for it.
 
+A floor with beams that slope by more than 2 %, or that spans a metre of height, is never rigid. It takes little: where beams of
+different depth meet, the short pieces between their axes may slope that much. If such a floor were rigid, its beams would wedge
+between points that cannot move apart, and seem to carry like arches. The findings say which floors this is about.
+`floorsHeld` holds rigid floors only, and warns if one is not.
+
 **Joints.** With "auto", all joints start out pinned. If a part of the frame can then move freely, or would buckle under its loads,
 the program looks at how it moves and makes rigid the joints that turn most. Each time it says how many, where and why. Where
 even that is not enough, it adds an imaginary prop, tells you the force in it, and counts the building as not passed.

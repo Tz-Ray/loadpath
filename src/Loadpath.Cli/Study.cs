@@ -386,6 +386,7 @@ internal sealed class Study
             Notional = p.Notional,
             Span = p.Span,
             RigidFloors = p.RigidFloors,
+            FloorsHeld = project.Joints.FloorsHeld,
             Openings = [.. p.Openings.Select(o => new Vec3(o[0], o[1], o[2]))],
             Design = project.Method == DesignMethod.Lrfd ? Loadpath.Loads.Design.Lrfd : Loadpath.Loads.Design.Asd,
         }, m => physical[m.Source!].Name);

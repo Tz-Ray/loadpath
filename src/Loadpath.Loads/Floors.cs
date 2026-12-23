@@ -30,6 +30,9 @@ public sealed record Level(string Name, double Elevation, bool IsFlat, IReadOnly
 {
     public IReadOnlyList<string> Beams { get; init; } = [];
 
+    /// <summary>Beams that slope too much for the level to act as a rigid plate.</summary>
+    internal IReadOnlyList<string> Steep { get; init; } = [];
+
     /// <summary>What no floor rests on, except where the project says that there is none.</summary>
     internal IReadOnlyList<Idle> Idle { get; init; } = [];
 
@@ -71,8 +74,8 @@ public static class Floors
         Level ToLevel(Draft level)
         {
             string[] nodes = [.. level.Beams.SelectMany(m => new[] { m.Start, m.End }).Distinct().Order(StringComparer.Ordinal)];
-            bool flat = level.Beams.All(m => Math.Abs(at[m.End].Z - at[m.Start].Z) <= 0.02 * PlanLength(m))
-                && nodes.Max(n => at[n].Z) - nodes.Min(n => at[n].Z) < 1;
+            string[] steep = [.. level.Beams.Where(m => Math.Abs(at[m.End].Z - at[m.Start].Z) > 0.02 * PlanLength(m)).Select(m => m.Id)];
+            bool flat = steep.Length == 0 && nodes.Max(n => at[n].Z) - nodes.Min(n => at[n].Z) < 1;
             string name = level.Beams.Select(storey).OfType<string>().GroupBy(s => s).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
                 .FirstOrDefault()?.Key ?? FormattableString.Invariant($"Level {level.Elevation:+0.00;-0.00}");
             List<Bay> bays = [.. level.Closed.Select(f => ToBay(f, level, Spreading.Spread(f.Edges, span), !IsBelowSomething(f, level)))];
@@ -86,6 +89,7 @@ public static class Floors
             return new Level(name, level.Elevation, flat, nodes, bays)
             {
                 Beams = [.. level.Beams.Select(m => m.Id)],
+                Steep = steep,
                 Gaps = [.. level.Gaps.Where(f => !openings.Any(o => IsIn(o, f))).Select(f => (f.Area, level.Around(f)))],
             };
         }

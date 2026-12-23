@@ -35,6 +35,7 @@ internal sealed class FloorFindings(AnalysisModel frame, IReadOnlyList<Level> le
         findings.AddRange(OpenBays());
         findings.AddRange(Sloping(isBeam));
         findings.AddRange(Loaded());
+        findings.AddRange(NoPlates());
         return findings;
     }
 
@@ -127,6 +128,23 @@ internal sealed class FloorFindings(AnalysisModel frame, IReadOnlyList<Level> le
 
         string Describe((Level Level, double Floor, double Roof) l) =>
             $"{Where(l.Level.Name, l.Level.Elevation)} {string.Join(" and ", new[] { (l.Floor, "floor"), (l.Roof, "roof") }.Where(p => p.Item1 > 0).Select(p => FormattableString.Invariant($"{p.Item1:0.#} m² of {p.Item2}")))}";
+    }
+
+    /// <summary>
+    /// Floors that move with the frame instead of as one. Beams that slope would wedge between points that cannot move apart, and carry
+    /// like arches, so such a floor is not made rigid. If walls are to hold the floors, they do not hold this one.
+    /// </summary>
+    private IEnumerable<Finding> NoPlates()
+    {
+        foreach (Level level in options.RigidFloors ? levels.Where(l => !l.IsFlat && l.Bays.Count > 0) : [])
+        {
+            string why = level.Steep.Count > 0
+                ? $"{level.Steep.Count} pieces of beams in it slope by more than 2 %, such as at {Names(level.Steep)}"
+                : "its beams differ in height by a metre or more";
+            yield return options.FloorsHeld
+                ? new(Severity.Warning, "floor-not-held", "", $"{Where(level.Name, level.Elevation)} is not held by walls although floorsHeld is set, because it is not a rigid plate: {why}. The frame has to hold it alone.")
+                : new(Severity.Note, "floor-not-rigid", "", $"{Where(level.Name, level.Elevation)} does not move as a rigid plate: {why}.");
+        }
     }
 
     /// <summary>Without beams that lie on the ground from end to end.</summary>

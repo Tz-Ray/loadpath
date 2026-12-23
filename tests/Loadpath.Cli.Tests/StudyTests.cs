@@ -163,6 +163,15 @@ public class StudyTests
 
     /// <summary>Walls take the wind, so nothing is left for the columns but to stand.</summary>
     [Fact]
+    public void A_frame_that_buckles_under_everything_gets_no_result_and_no_pass()
+    {
+        StudyResult study = Study.Run(House(), Plain with { Loads = Plain.Loads with { FloorDeadKPa = 20000, RoofDeadKPa = 20000 } });
+        Assert.NotEmpty(study.Unstable);
+        Assert.DoesNotContain(study.Results, r => study.Model.Combinations.Any(c => c.Name == r.Name && !r.Name.StartsWith("Service", StringComparison.Ordinal)));
+        Assert.DoesNotContain(study.Verdicts.Values, v => v == Verdict.Passed);
+    }
+
+    [Fact]
     public void Walls_can_hold_the_floors()
     {
         StudyResult study = Study.Run(House(braced: false), Plain with { Joints = new() { FloorsHeld = true } });

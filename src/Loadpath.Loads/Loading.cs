@@ -44,6 +44,9 @@ public sealed record LoadingOptions
     /// <summary>Whether flat floors with bays move sideways as rigid plates.</summary>
     public bool RigidFloors { get; init; } = true;
 
+    /// <summary>Whether something outside the frame will keep the rigid floors in place. Only for messages.</summary>
+    public bool FloorsHeld { get; init; }
+
     /// <summary>Points in bays without a floor; see <see cref="Floors.Find"/>.</summary>
     public IReadOnlyList<Vec3> Openings { get; init; } = [];
 

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- GeometryGymIFC asks for the culture en-US, which has to exist by name even without culture data. -->
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="GeometryGymIFC_Core" />
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Files/**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Tests may run from an output folder outside the repository, so the place of the samples is noted when building. -->
+    <AssemblyMetadata Include="Samples" Value="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../data'))" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Loadpath.Ifc/Loadpath.Ifc.csproj" />
+  </ItemGroup>
+</Project>

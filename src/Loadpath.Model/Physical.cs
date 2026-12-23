@@ -22,7 +22,14 @@ public enum MemberRole
 /// <param name="ConnectedTo">Identifiers of members the file itself says are connected to this one.</param>
 public sealed record PhysicalMember(
     string Id, string Name, MemberRole Role, Vec3 Start, Vec3 End, Vec3 Up, SectionShape Shape, string? Material, string? Storey,
-    Vec3? AxisStart, Vec3? AxisEnd, IReadOnlyList<string> ConnectedTo);
+    Vec3? AxisStart, Vec3? AxisEnd, IReadOnlyList<string> ConnectedTo)
+{
+    /// <summary>
+    /// Null if <see cref="Shape"/> is the real section. Otherwise the shape is only the outline around something open, such as a
+    /// lattice joist, and this is its volume of material divided by its length, or 0 if that could not be found out.
+    /// </summary>
+    public double? OpenworkArea { get; init; }
+}
 
 public enum Severity
 {

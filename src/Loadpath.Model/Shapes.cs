@@ -27,7 +27,10 @@ public sealed record AngleShape(double Depth, double Width, double Thickness, do
 /// <summary>A tee with the flange on top.</summary>
 public sealed record TeeShape(double Depth, double Width, double Web, double Flange, double Fillet = 0) : SectionShape;
 
-/// <summary>Any closed outline, as (y, z) points without repeating the first. Holes are outlines inside it.</summary>
+/// <summary>
+/// Any closed outline, as (y, z) points without repeating the first. Holes are outlines inside it. The points are relative to
+/// the centroid; the outside runs counter-clockwise and holes run clockwise.
+/// </summary>
 public sealed record OutlineShape(IReadOnlyList<(double Y, double Z)> Points, IReadOnlyList<IReadOnlyList<(double Y, double Z)>> Holes)
     : SectionShape;
 

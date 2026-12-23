@@ -48,7 +48,13 @@ public class SupportTests
             return this;
         }
 
-        public StudyResult Study(Project project) => Cli.Study.Run(new("test.ifc", "IFC4", members, members.Count, []), project);
+        /// <summary>Also writes the data of the page, which has to find one check for every piece of a member.</summary>
+        public StudyResult Study(Project project)
+        {
+            StudyResult study = Cli.Study.Run(new("test.ifc", "IFC4", members, members.Count, []), project);
+            Assert.NotEmpty(ViewerData.Json(study));
+            return study;
+        }
     }
 
     /// <summary>Four columns under a roof of beams that are far too strong, held by braces in three sides. Along y = 0 there are none.</summary>

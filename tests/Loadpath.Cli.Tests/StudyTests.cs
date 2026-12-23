@@ -117,6 +117,30 @@ public class StudyTests
         Assert.False(propped.AllPassed);
     }
 
+    /// <summary>
+    /// A short beam lies across the head of a column like a see-saw and carries a post on each end, which carry the roof. Its joint
+    /// to the column has to become rigid. Rigid roof beams would hold it as well, but badly.
+    /// </summary>
+    [Fact]
+    public void The_joint_that_turns_most_becomes_rigid()
+    {
+        PhysicalModel seesaw = new("seesaw.ifc", "IFC4",
+        [
+            Of("main", MemberRole.Column, new(0, 0, 0), new(0, 0, 3), Heavy), Of("across", MemberRole.Beam, new(-0.6, 0, 3), new(0.6, 0, 3), Deep),
+            Of("post1", MemberRole.Column, new(-0.6, 0, 3), new(-0.6, 0, 4), Heavy), Of("post2", MemberRole.Column, new(0.6, 0, 3), new(0.6, 0, 4), Heavy),
+            Of("roof1", MemberRole.Beam, new(-8, 0, 4), new(-0.6, 0, 4), Deep), Of("roof2", MemberRole.Beam, new(0.6, 0, 4), new(6, 0, 4), Deep),
+            Of("far1", MemberRole.Column, new(-8, 0, 0), new(-8, 0, 4), Heavy), Of("far2", MemberRole.Column, new(6, 0, 0), new(6, 0, 4), Heavy),
+        ], 8, []);
+        StudyResult study = Study.Run(seesaw, Plain with { Joints = new() { ColumnBase = JointChoice.Rigid } });
+        Assert.DoesNotContain(study.Findings, f => f.Code is "prop" or "mechanism");
+        Assert.Equal(Fixity.Rigid, study.Joined.Decisions.Single(d => d.Member == "main" && d.End == MemberEnd.End).Fixity);
+        AnalysisResult own = study.Results.First(r => r.Name == "D");
+        Assert.InRange(own.Nodes.Values.Max(n => Math.Abs(n.Translation.Z)), 0, 0.01);
+
+        static PhysicalMember Of(string id, MemberRole role, Vec3 from, Vec3 to, SectionShape shape) =>
+            new(id, id, role, from, to, role == MemberRole.Column ? Vec3.UnitY : Vec3.UnitZ, shape, "S355", null, null, null, []);
+    }
+
     /// <summary>Walls take the wind, so nothing is left for the columns but to stand.</summary>
     [Fact]
     public void Walls_can_hold_the_floors()
@@ -208,6 +232,33 @@ public class StudyTests
         }
         Assert.Equal(["Case", "Combination"], root.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("kind").GetString()!).Distinct());
         Assert.NotEmpty(root.GetProperty("modes").EnumerateArray());
+    }
+
+    [Fact]
+    public void Pictures_need_fewer_stations_but_no_other_numbers()
+    {
+        foreach (AnalysisResult result in Study.Run(House(), Plain).Results)
+        {
+            Thinning thinning = new(result);
+            (int before, int after) = (0, 0);
+            foreach (IReadOnlyList<Station> all in result.Members.Values.Select(m => m.Stations))
+            {
+                IReadOnlyList<Station> few = thinning.Of(all);
+                (before, after) = (before + all.Count, after + few.Count);
+                Assert.Equal((all[0], all[^1]), (few[0], few[^1]));
+                Assert.Equal(all.Max(s => Math.Abs(s.Forces.My)), few.Max(s => Math.Abs(s.Forces.My)));
+                Assert.Equal(all.Max(s => Math.Abs(s.Forces.Mz)), few.Max(s => Math.Abs(s.Forces.Mz)));
+                double allowed = Math.Max(0.015 * all.Max(s => Math.Max(Math.Abs(s.Forces.My), Math.Max(Math.Abs(s.Forces.Mz), Math.Abs(s.Forces.T)))), 0.002 * result.Members.Values.SelectMany(m => m.Stations).Max(s => Math.Max(Math.Abs(s.Forces.My), Math.Max(Math.Abs(s.Forces.Mz), Math.Abs(s.Forces.T)))));
+                foreach (Station s in all)
+                {
+                    int next = Math.Max(1, few.TakeWhile(q => q.At < s.At).Count());
+                    (Station a, Station b) = (few[next - 1], few[Math.Min(next, few.Count - 1)]);
+                    double t = (s.At - a.At) / (b.At - a.At);
+                    Assert.InRange(s.Forces.My - a.Forces.My - t * (b.Forces.My - a.Forces.My), -1.000001 * allowed, 1.000001 * allowed);
+                }
+            }
+            Assert.True(after < 0.8 * before, $"{result.Name}: {after} of {before}");
+        }
     }
 
     private static double Length(AnalysisModel model, Member m)

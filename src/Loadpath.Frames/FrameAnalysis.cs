@@ -463,12 +463,14 @@ public sealed class FrameAnalysis
         }
         foreach (Spring spring in mesh.Model.Springs)
         {
-            Vec3 moved = nodes[spring.Node].Translation;
-            Vec3 force = new(-spring.Stiffness.X * moved.X, -spring.Stiffness.Y * moved.Y, -spring.Stiffness.Z * moved.Z);
-            mesh.Push(mesh.NodeIndex(spring.Node), -force, Vec3.Zero, unbalanced);
-            (Vec3 already, Vec3 moment) = reactions.GetValueOrDefault(spring.Node);
-            reactions[spring.Node] = (already + force, moment);
+            (Vec3 moved, Vec3 turned) = nodes[spring.Node];
+            (Vec3 force, Vec3 moment) = (Against(spring.Stiffness, moved), Against(spring.Turning, turned));
+            mesh.Push(mesh.NodeIndex(spring.Node), -force, -moment, unbalanced);
+            (Vec3 already, Vec3 before) = reactions.GetValueOrDefault(spring.Node);
+            reactions[spring.Node] = (already + force, before + moment);
         }
+
+        static Vec3 Against(Vec3 stiffness, Vec3 by) => new(-stiffness.X * by.X, -stiffness.Y * by.Y, -stiffness.Z * by.Z);
         double worst = unbalanced.Take(mesh.Free).Max(Math.Abs);
         return new AnalysisResult(name, tension is not null, nodes, reactions, members, largest > 0 ? worst / largest : 0);
     }

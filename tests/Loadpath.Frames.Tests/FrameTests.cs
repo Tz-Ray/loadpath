@@ -235,7 +235,6 @@ public class FrameTests
         Assert.Equal(FrameProblem.BadModel, Assert.Throws<FrameException>(() => new FrameAnalysis(held)).Problem);
     }
 
-    /// <summary>A truss: nothing holds the nodes' own rotations, which must not matter.</summary>
     /// <summary>A cantilever with a spring under its tip, against the closed form, and the load at which a hinged post tips over: k L.</summary>
     [Fact]
     public void Springs_push_back()
@@ -290,6 +289,24 @@ public class FrameTests
         Assert.Throws<FrameException>(() => new FrameAnalysis(table with { Springs = [new("f0", new(1, 0, 0))] }));
     }
 
+    /// <summary>A cantilever whose foot can turn against a spring: the tip goes P L² / C further.</summary>
+    [Fact]
+    public void Springs_turn_back()
+    {
+        const double E = 200e9, I = 8e-6, L = 5, C = 3e5, P = 1000;
+        AnalysisModel model = new(
+            [new("a", Vec3.Zero, Freedoms.All & ~Freedoms.RotY), new("b", new(L, 0, 0))],
+            [new("m", "a", "b", new("s", 1e-2, I, I, 1e-5), new("steel", E, 77e9, 0), Vec3.UnitZ)], [new("load", [new NodeLoad("b", new(0, 0, -P))])], [])
+        {
+            Springs = [new("a", Vec3.Zero, new(0, C, 0))],
+        };
+        AnalysisResult result = new FrameAnalysis(model).Linear()[0];
+        Near(-P * L * L * L / (3 * E * I) - P * L * L / C, result.Nodes["b"].Translation.Z, 1e-9);
+        Near(-P * L, result.Reactions["a"].Moment.Y, 1e-9);
+        Assert.True(result.Residual < 1e-9);
+    }
+
+    /// <summary>A truss: nothing holds the nodes' own rotations, which must not matter.</summary>
     [Fact]
     public void Trusses_need_no_special_care()
     {

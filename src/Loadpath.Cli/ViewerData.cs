@@ -47,9 +47,12 @@ internal static class ViewerData
 
     private sealed class Writer(Utf8JsonWriter json, StudyResult study)
     {
+        private const string Many = "G6", Few = "G4";
+
         private readonly Dictionary<string, int> node = Numbered(study.Model.Nodes.Select(n => n.Id));
         private readonly Dictionary<string, int> piece = Numbered(study.Model.Members.Select(m => m.Id));
         private readonly Dictionary<string, PhysicalMember> physical = study.Building.Members.ToDictionary(m => m.Id);
+        private string digits = Many;
 
         public void Write()
         {
@@ -260,9 +263,11 @@ internal static class ViewerData
             json.WriteString("kind", isCase ? "Case" : "Combination");
             json.WriteBoolean("secondOrder", result.SecondOrder);
             Named("residual", result.Residual);
+            Thinning thinning = new(result);
+            digits = Few;
             Array("members", study.Model.Members, m =>
             {
-                IReadOnlyList<Station> stations = result.Members[m.Id].Stations;
+                IReadOnlyList<Station> stations = thinning.Of(result.Members[m.Id].Stations);
                 json.WriteStartObject();
                 Array("at", stations, s => Number(s.At));
                 Array("move", stations, s => Three(s.Displacement));
@@ -275,6 +280,7 @@ internal static class ViewerData
                 json.WriteEndObject();
             });
             Array("nodes", study.Model.Nodes, n => Three(result.Nodes[n.Id].Translation));
+            digits = Many;
             Array("reactions", result.Reactions, r =>
             {
                 json.WriteStartObject();
@@ -293,7 +299,9 @@ internal static class ViewerData
             json.WriteString("kind", kind);
             Named("value", value);
             more();
+            digits = Few;
             Array("members", study.Model.Members, m => Array(null, shape.Members[m.Id], v => Three(largest > 0 ? v / largest : v)));
+            digits = Many;
             json.WriteEndObject();
         }
 
@@ -342,7 +350,7 @@ internal static class ViewerData
         {
             // Exponents such as 1E-05 are valid JSON. Infinity is not, and never belongs here.
             Span<char> text = stackalloc char[32];
-            if (!double.IsFinite(value) || !value.TryFormat(text, out int length, "G6", CultureInfo.InvariantCulture))
+            if (!double.IsFinite(value) || !value.TryFormat(text, out int length, digits, CultureInfo.InvariantCulture))
             {
                 throw new InvalidOperationException($"{value} cannot be written");
             }

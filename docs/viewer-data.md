@@ -8,7 +8,7 @@ document in place of the text `"LOADPATH_DATA"` inside
 ```
 
 `<` is written as `\u003c` in it, so nothing in a building file can end the script. Everything is in SI units (m, N, N·m, Pa, Hz,
-kg) with Z up. Numbers are rounded to six significant digits. Fields marked `?` may be missing.
+kg) with Z up. Numbers are rounded to six significant digits, diagrams and shapes to four. Fields marked `?` may be missing.
 
 ```jsonc
 {
@@ -53,6 +53,8 @@ kg) with Z up. Numbers are rounded to six significant digits. Fields marked `?` 
       "name": "1.2D + 1.6L", "kind": "Combination",   // or Case
       "secondOrder": true, "residual": 1e-11,
       "members": [                               // in the order of "members"
+        // Stations are not the same in every result: those that would lie on a line between others are left out. The ones with the
+        // largest moments and the largest sag are always there.
         { "at": [0, 1.5, ...], "move": [x, y, z, x, y, z, ...],     // displacement at each station, global axes
           "n": [...], "vy": [...], "vz": [...], "t": [...], "my": [...], "mz": [...] }
       ],

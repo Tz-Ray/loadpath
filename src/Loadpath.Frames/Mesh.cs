@@ -36,10 +36,10 @@ internal sealed class Mesh
         owners = [.. names.Select((n, u) => shared.Contains(u) ? null : byName[n.Subject])];
         foreach (Spring spring in model.Springs)
         {
-            Vec3 k = spring.Stiffness;
-            Check(k.X >= 0 && k.Y >= 0 && k.Z >= 0 && double.IsFinite(k.X + k.Y + k.Z), $"the spring at node {spring.Node} has no sensible stiffness");
+            IReadOnlyList<double> k = spring.All;
+            Check(k.All(v => v >= 0) && double.IsFinite(k.Sum()), $"the spring at node {spring.Node} has no sensible stiffness");
             int node = NodeIndex(spring.Node);
-            Check((model.Nodes[node].Fixed & ((k.X > 0 ? Freedoms.X : 0) | (k.Y > 0 ? Freedoms.Y : 0) | (k.Z > 0 ? Freedoms.Z : 0))) == 0,
+            Check(!Enumerable.Range(0, 6).Any(d => k[d] > 0 && ((int)model.Nodes[node].Fixed >> d & 1) != 0),
                 $"the spring at node {spring.Node} acts in a direction in which the node is fixed");
         }
     }
@@ -286,8 +286,8 @@ internal sealed class Mesh
     {
         foreach (Spring spring in Model.Springs)
         {
-            double[] k = [spring.Stiffness.X, spring.Stiffness.Y, spring.Stiffness.Z];
-            for (int d = 0; d < 3; d++)
+            IReadOnlyList<double> k = spring.All;
+            for (int d = 0; d < 6; d++)
             {
                 (int Unknown, double Factor)[] of = Terms(NodeIndex(spring.Node), d);
                 for (int a = 0; a < of.Length && k[d] > 0; a++)

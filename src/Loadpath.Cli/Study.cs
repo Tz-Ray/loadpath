@@ -32,7 +32,16 @@ internal sealed class Study
     private const double Softened = 0.8;
 
     /// <summary>How often joints are made rigid before the rest is reported as unstable.</summary>
-    private const int MostRounds = 12;
+    private const int MostRounds = 30;
+
+    /// <summary>
+    /// Springs, in newtons per metre and newton metres per radian, that hold every node of a loose frame just enough for a calculation. What is loose then goes
+    /// metres under its loads, while the rest hardly moves.
+    /// </summary>
+    private const double Barely = 1e3;
+
+    /// <summary>Members that turn by more than this against each other, in radians, are loose. Under loads it is a hundredth of it at most.</summary>
+    private const double Loose = 0.05;
 
     /// <summary>Stiffness of an imaginary prop, in newtons per metre: about that of a light brace.</summary>
     private const double PropStiffness = 1e7;
@@ -190,9 +199,7 @@ internal sealed class Study
             {
                 FrameAnalysis analysis = new(loaded.Model);
                 BucklingMode[] weak = round > MostRounds ? [] : Weak(analysis, loaded.Model);
-                Dictionary<string, string> source = loaded.Model.Members.ToDictionary(m => m.Id, m => m.Source!);
-                HashSet<string> moving = [.. weak.SelectMany(Moving).Select(id => source[id])];
-                if (stiffener.Stiffen(joined, moving, "would buckle under its loads", findings) is JoinedModel stronger)
+                if (stiffener.Stiffen(joined, weak.Select(m => Swing.Of(m, loaded.Model)), null, "would buckle under its loads", findings) is JoinedModel stronger)
                 {
                     joined = stronger;
                 }
@@ -205,7 +212,7 @@ internal sealed class Study
             {
                 HashSet<string> loose = [.. e.Loose.Select(l => l.Subject)];
                 HashSet<string> members = [.. frame.Members.Where(m => loose.Contains(m.Id) || loose.Contains(m.Start) || loose.Contains(m.End)).Select(m => m.Source!)];
-                if (round <= MostRounds && stiffener.Stiffen(joined, members, "could move freely", findings) is JoinedModel stronger)
+                if (round <= MostRounds && stiffener.Stiffen(joined, Fall(loaded.Model), Loose, "could move freely", findings) is JoinedModel stronger)
                 {
                     joined = stronger;
                 }
@@ -218,6 +225,32 @@ internal sealed class Study
             }
             Step($"round {round}: stiffened where the frame was too loose");
         }
+    }
+
+    /// <summary>How a frame that is loose somewhere goes under each of its loads.</summary>
+    private static Swing[] Fall(AnalysisModel model)
+    {
+        ILookup<string, Spring> given = model.Springs.ToLookup(s => s.Node);
+        AnalysisModel held = model with
+        {
+            Springs = [.. model.Nodes.Select(n => new Spring(n.Id, Where(n, 0) + Sum(given[n.Id], s => s.Stiffness), Where(n, 3) + Sum(given[n.Id], s => s.Turning)))],
+            Combinations = [],
+        };
+        try
+        {
+            return [.. new FrameAnalysis(held).Linear().Select(r => Swing.Of(r, held))];
+        }
+        catch (FrameException)
+        {
+            return []; // loose in a way that springs do not hold; then a prop has to
+        }
+
+        // Springs may only act where the node is not fixed.
+        static Vec3 Where(Node node, int first) => new(Free(node, first), Free(node, first + 1), Free(node, first + 2));
+
+        static double Free(Node node, int direction) => ((int)node.Fixed >> direction & 1) == 0 ? Barely : 0;
+
+        static Vec3 Sum(IEnumerable<Spring> springs, Func<Spring, Vec3> part) => springs.Aggregate(Vec3.Zero, (sum, s) => sum + part(s));
     }
 
     /// <summary>Shapes in which the frame would buckle before the strength combinations are reached.</summary>
@@ -290,14 +323,6 @@ internal sealed class Study
             findings.Add(new(Severity.Error, "prop", by.Source!, FormattableString.Invariant(
                 $"An imaginary prop holds {name} at ({at.Position.X:0.00}, {at.Position.Y:0.00}, {at.Position.Z:0.00}) along {direction}, because the frame is not stable there even with rigid joints. It takes up to {most / 1000:0.0} kN. Something that braces this place is missing, in the file or in the building.")));
         }
-    }
-
-    /// <summary>Pieces that move at least half as much as the one that moves most.</summary>
-    private static IEnumerable<string> Moving(BucklingMode mode)
-    {
-        Dictionary<string, double> most = mode.Shape.Members.ToDictionary(m => m.Key, m => m.Value.Max(v => v.Length));
-        double top = most.Values.Max();
-        return most.Where(m => m.Value >= 0.5 * top).OrderByDescending(m => m.Value).Select(m => m.Key);
     }
 
     private static Combination Heaviest(AnalysisModel model) => model.Combinations.Where(c => !IsService(c.Name))

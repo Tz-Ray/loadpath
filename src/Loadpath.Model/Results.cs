@@ -21,3 +21,14 @@ public sealed record MemberResult(string Member, double Length, IReadOnlyList<St
 public sealed record AnalysisResult(
     string Name, bool SecondOrder, IReadOnlyDictionary<string, Movement> Nodes,
     IReadOnlyDictionary<string, (Vec3 Force, Vec3 Moment)> Reactions, IReadOnlyDictionary<string, MemberResult> Members, double Residual);
+
+/// <summary>How the structure moves in a mode, to any scale.</summary>
+/// <param name="Members">Points along each member, evenly spaced from start to end.</param>
+public sealed record ModeShape(IReadOnlyDictionary<string, Movement> Nodes, IReadOnlyDictionary<string, IReadOnlyList<Vec3>> Members);
+
+/// <param name="Factor">The loads times this make the structure buckle, if it stays elastic.</param>
+public sealed record BucklingMode(double Factor, ModeShape Shape);
+
+/// <param name="Frequency">In hertz.</param>
+/// <param name="MassShare">Share of the whole mass that takes part when the ground shakes along X, Y or Z.</param>
+public sealed record VibrationMode(double Frequency, Vec3 MassShare, ModeShape Shape);

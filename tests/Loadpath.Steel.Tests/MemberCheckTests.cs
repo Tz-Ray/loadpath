@@ -268,6 +268,26 @@ public class MemberCheckTests
         Assert.Throws<ArgumentException>(() => Lrfd(Beam, mixedUp));
     }
 
+    /// <summary>Pns of C2.3: all of the section, or its effective area where plates are slender.</summary>
+    [Fact]
+    public void The_cross_section_carries_its_yield_load_unless_plates_buckle()
+    {
+        Section stocky = Sections.Of("s", Samples.Shapes["tube, compact"]);
+        Near(355e6 * stocky.Area, SteelChecks.CrossSectionStrength(stocky, Samples.S355), 1e-6);
+
+        // E7 by hand for a square tube with walls of 4 mm, taken at the full yield stress.
+        BoxShape thin = new(0.200, 0.200, 0.004, 0.006);
+        Section slender = Sections.Of("s", thin);
+        double flat = 0.200 - 2 * 0.006, root = Math.Sqrt(200e9 / 355e6), c2 = (1 - Math.Sqrt(1 - 4 * 0.20)) / (2 * 0.20);
+        double local = Math.Sqrt(Math.Pow(c2 * 1.40 * root / (flat / 0.004), 2));
+        double area = slender.Area - 4 * 0.004 * flat * (1 - (1 - 0.20 * local) * local);
+        Near(355e6 * area, SteelChecks.CrossSectionStrength(slender, Samples.S355), 1e-6);
+
+        // Angles are not covered by the checks. What they carry at yield is known all the same.
+        Section angle = Sections.Of("s", new AngleShape(0.1, 0.1, 0.01, 0.012));
+        Assert.Equal(355e6 * angle.Area, SteelChecks.CrossSectionStrength(angle, Samples.S355));
+    }
+
     [Fact]
     public void Input_that_makes_no_sense_is_refused()
     {

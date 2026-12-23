@@ -400,19 +400,28 @@ internal sealed class Study
         {
             Combinations = [.. strength.Select(c => c with { Factors = c.Factors.ToDictionary(f => f.Key, f => alpha * f.Value) })],
         };
+        Dictionary<string, double> yields = model.Members.Where(m => madeOf[m.Source!].Kind == MaterialKind.Steel && !openwork.Contains(m.Source!))
+            .ToDictionary(m => m.Id, m => SteelChecks.CrossSectionStrength(m.Section, m.Material));
         AnalysisResult?[] results = new AnalysisResult?[strength.Length];
+        IReadOnlyDictionary<string, double>[] reduced = new IReadOnlyDictionary<string, double>[strength.Length];
         string?[] failures = new string?[strength.Length];
         Parallel.For(0, strength.Length, i =>
         {
             try
             {
-                results[i] = Scale(analysis.SecondOrder(softened.Combinations[i]), 1 / alpha);
+                results[i] = Scale(Yielding.SecondOrder(analysis, softened, softened.Combinations[i], yields, out reduced[i]), 1 / alpha);
             }
-            catch (FrameException e) when (e.Problem is FrameProblem.Buckled or FrameProblem.NotConverged)
+            catch (FrameException e)
             {
                 failures[i] = e.Message;
             }
         });
+        foreach (IGrouping<string, (string Source, double Tau)> member in model.Members
+            .SelectMany(m => reduced.Where((_, i) => results[i] is not null).Where(r => r.ContainsKey(m.Id)).Select(r => (m.Source!, r[m.Id]))).GroupBy(m => m.Item1))
+        {
+            findings.Add(new(Severity.Note, "tau-b", member.Key, FormattableString.Invariant(
+                $"{building.Members.First(m => m.Id == member.Key).Name} carries more than half of what its cross-section can in compression. The strength analysis takes {member.Min(m => m.Tau):0.00} of its bending stiffness for that, on top of the {Softened:0.0} for every member (tau_b of C2.3).")));
+        }
         unstable = [.. strength.Where((_, i) => failures[i] is not null).Select(c => c.Name)];
         if (unstable.Count > 0)
         {
@@ -467,7 +476,6 @@ internal sealed class Study
         Run[] steel = [.. runs.Where(r => madeOf[r.Source.Id].Kind == MaterialKind.Steel && !openwork.Contains(r.Source.Id))];
         MemberCheck?[] checks = new MemberCheck?[steel.Length];
         string?[] refused = new string?[steel.Length];
-        bool[] soft = new bool[steel.Length];
         Parallel.For(0, steel.Length, i =>
         {
             Run run = steel[i];
@@ -480,18 +488,12 @@ internal sealed class Study
             {
                 refused[i] = e.Message;
             }
-            double squeeze = -demands.Min(d => d.Stations.Min(s => s.Forces.N)) * (project.Method == DesignMethod.Asd ? 1.6 : 1);
-            soft[i] = squeeze > 0.5 * run.Pieces[0].Material.Fy * run.Pieces[0].Section.Area;
         });
         for (int i = 0; i < steel.Length; i++)
         {
             if (refused[i] is string why)
             {
                 findings.Add(new(Severity.Error, "check-refused", steel[i].Source.Id, $"{steel[i].Source.Name} was not checked: {why}."));
-            }
-            if (soft[i])
-            {
-                findings.Add(new(Severity.Warning, "tau-b", steel[i].Source.Id, $"{steel[i].Source.Name} carries more than half its yield load in compression. C2.3(b) asks for less bending stiffness there, which was not applied."));
             }
         }
         return [.. checks.OfType<MemberCheck>()];
@@ -546,7 +548,7 @@ internal sealed class Study
 
     private void AddNotes(int combinations)
     {
-        notes.Add($"Strength: {combinations} combinations of ASCE/SEI 7-16 for {(project.Method == DesignMethod.Lrfd ? "LRFD" : "ASD")}, analysed on the deflected structure with 80 % of the elastic stiffness (direct analysis method, chapter C of AISC 360-16), effective length factors of 1.");
+        notes.Add($"Strength: {combinations} combinations of ASCE/SEI 7-16 for {(project.Method == DesignMethod.Lrfd ? "LRFD" : "ASD")}, analysed on the deflected structure with 80 % of the elastic stiffness, and less in bending for members that carry more than half of what their cross-section can (direct analysis method, chapter C of AISC 360-16), effective length factors of 1.");
         notes.Add("Columns are checked between the points where something holds them in both directions. Beams that join a member hold it in the direction of their own axis.");
         if (project.Joints.FloorsHeld)
         {

@@ -288,6 +288,42 @@ public class StudyTests
         Assert.Contains($"Members checked: {study.Building.Members.Count} passed, 0 failed, 0 not fully checked; 0 not checked at all", text.ToString(), StringComparison.Ordinal);
     }
 
+    /// <summary>C2.3(b) by hand: a mast under 0.7 of its yield load and a push at its top, bent with 0.8 tau_b of its stiffness.</summary>
+    [Fact]
+    public void Heavily_loaded_members_bend_more()
+    {
+        const double High = 2, Push = 1000, R = 0.7, Tau = 4 * R * (1 - R);
+        Section section = Sections.Of("", Heavy);
+        Material steel = new("S355", 200e9, 77.2e9, 0, 355e6, 490e6), soft = steel with { E = 0.8 * steel.E, G = 0.8 * steel.G };
+        double yield = steel.Fy * section.Area;
+        AnalysisModel mast = new([new("a", Vec3.Zero, Freedoms.All), new("b", new(0, 0, High))], [new("m", "a", "b", section with { ShearY = 0, ShearZ = 0 }, soft, Vec3.UnitX)],
+            [new("load", [new NodeLoad("b", new(Push, 0, -R * yield))])], []);
+        Combination only = new("load", new Dictionary<string, double> { ["load"] = 1 });
+        AnalysisResult found = Yielding.SecondOrder(new(mast), mast, only, new Dictionary<string, double> { ["m"] = yield }, out IReadOnlyDictionary<string, double> tau);
+        Near(Tau, tau["m"], 1e-6);
+        double k = Math.Sqrt(R * yield / (Tau * soft.E * section.Iy));
+        Near(Push * Math.Tan(k * High) / k, Math.Abs(found.Reactions["a"].Moment.Y), 1e-3);
+
+        // At half the yield load nothing changes.
+        _ = Yielding.SecondOrder(new(mast), mast, only, new Dictionary<string, double> { ["m"] = 1.45 * yield }, out tau);
+        Assert.Empty(tau);
+    }
+
+    [Fact]
+    public void Heavily_loaded_columns_are_softened_and_it_says_so()
+    {
+        PhysicalModel house = House();
+        house = house with { Members = [.. house.Members.Select(m => m.Role == MemberRole.Column ? m with { Shape = new IShape(0.2, 0.2, 0.009, 0.015, 0.018), Material = "S235" } : m)] };
+        foreach ((DesignMethod method, double load) in new[] { (DesignMethod.Lrfd, 95), (DesignMethod.Asd, 70) })
+        {
+            StudyResult study = Study.Run(house, Loose with { Method = method, Loads = Loose.Loads with { FloorDeadKPa = load, WindKPa = 0 } });
+            Finding[] softened = [.. study.Findings.Where(f => f.Code == "tau-b")];
+            Assert.Contains(softened, f => f.Subject == "C00");
+            Assert.All(softened, f => Assert.Equal(Severity.Note, f.Severity));
+            Assert.Empty(study.Unstable);
+        }
+    }
+
     /// <summary>
     /// A beam that leads from a frame into the air, with another hung from its end. Whether the solver notices that this is loose is
     /// decided by the last digits, which differ between the frame as it is and the softened one. At these angles only the second was found loose.
@@ -351,6 +387,9 @@ public class StudyTests
             Assert.True(after < 0.8 * before, $"{result.Name}: {after} of {before}");
         }
     }
+
+    /// <summary>The same loads, but floors that may change shape in their plane, so that beams show the forces along them.</summary>
+    private static Project Loose => Plain with { Loads = Plain.Loads with { RigidFloors = false } };
 
     private static double Length(AnalysisModel model, Member m)
     {

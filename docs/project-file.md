@@ -13,7 +13,7 @@ defaults and the materials it found, to be edited.
     "floorLiveKPa": 2.4,
     "roofDeadKPa": 1.0,
     "roofLiveKPa": 1.0,
-    "windKPa": 1.0,                 // on the outline of the frame, along X and Y, both ways
+    "windKPa": 1.0,                 // on the outline of the frame, along X and Y, both ways; see below
     "seismicCoefficient": 0,        // share of the weight that acts sideways, spread over the height ...
     "seismicExponent": 1,           // ... in proportion to weight × height to this power
     "notional": 0.002,              // share of the gravity load that acts sideways when there is no wind or earthquake: columns out of plumb
@@ -59,6 +59,13 @@ level. Compare that with the drawings. Where beams do not close a bay, it does t
 
 If there is no floor in such a place, put a point there into `openings`, and the message goes away, except for sloping beams. If
 there is one, the building file lacks a beam. Floors that reach out beyond the outermost beams are not seen at all.
+
+**Wind.** The pressure acts on the outline of the frame as it is seen along X and along Y, from the lowest support up to the highest
+beam, a pitched roof up to its ridge. The outline is cut into upright strips. In each strip a level takes half of the wall below it
+and half of the wall above it, and what lies between the eaves and the ridge goes to the roof alone. **The lower half of the lowest
+storey goes to the ground directly**, so the frame never gets the whole outline. The report has both areas. Parts that stand behind
+each other above a common floor, and structures that are not joined, do not shelter each other. Between beams of one height that
+enclose no bay, the wall goes on across gaps of up to 12 m. Friction, uplift and pressure inside the building are left out.
 
 **Joints.** With "auto", all joints start out pinned. If a part of the frame can then move freely, or would buckle under its loads,
 the program looks at how it moves and makes rigid the joints that turn most. Each time it says how many, where and why. Where

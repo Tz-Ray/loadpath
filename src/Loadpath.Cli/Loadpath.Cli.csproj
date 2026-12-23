@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>loadpath</AssemblyName>
+    <RootNamespace>Loadpath.Cli</RootNamespace>
+    <Version>0.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ServerGarbageCollector>true</ServerGarbageCollector>
+    <Viewer>$(MSBuildThisFileDirectory)../../viewer/dist/index.html</Viewer>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Loadpath.Cli.Tests" />
+    <!-- Built by `npm run build` in viewer/. Without it everything works except the viewer option, which says so. -->
+    <EmbeddedResource Include="$(Viewer)" LogicalName="viewer.html" Condition="Exists('$(Viewer)')" />
+    <ProjectReference Include="../Loadpath.Frames/Loadpath.Frames.csproj" />
+    <ProjectReference Include="../Loadpath.Ifc/Loadpath.Ifc.csproj" />
+    <ProjectReference Include="../Loadpath.Joining/Loadpath.Joining.csproj" />
+    <ProjectReference Include="../Loadpath.Loads/Loadpath.Loads.csproj" />
+    <ProjectReference Include="../Loadpath.Model/Loadpath.Model.csproj" />
+    <ProjectReference Include="../Loadpath.Report/Loadpath.Report.csproj" />
+    <ProjectReference Include="../Loadpath.Steel/Loadpath.Steel.csproj" />
+  </ItemGroup>
+</Project>

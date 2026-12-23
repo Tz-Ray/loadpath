@@ -1,0 +1,111 @@
+using System.IO.Compression;
+using System.Text.Json;
+using Loadpath.Model;
+
+namespace Loadpath.Cli.Tests;
+
+public sealed class ProgramTests : IDisposable
+{
+    private readonly string folder = Directory.CreateTempSubdirectory("loadpath-").FullName;
+
+    public void Dispose() => Directory.Delete(folder, recursive: true);
+
+    [Fact]
+    public void From_building_file_to_report()
+    {
+        string portal = Path.Combine(folder, "portal.ifc"), project = Path.Combine(folder, "portal.project.json"), report = Path.Combine(folder, "r.xlsx");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "portal.ifc"), portal);
+        Assert.Equal(0, Run("init", portal).Status);
+        Assert.Contains("\"S355\"", File.ReadAllText(project), StringComparison.Ordinal);
+        Assert.Contains("not overwritten", Assert.Throws<UserException>(() => Run("init", portal)).Message, StringComparison.Ordinal);
+
+        (int status, string output) = Run("check", portal, "--project", project, "--report", report);
+        Assert.Contains("Members checked: ", output, StringComparison.Ordinal);
+        Assert.InRange(status, 0, 1);
+        using ZipArchive workbook = ZipFile.OpenRead(report);
+        Assert.NotNull(workbook.GetEntry("xl/workbook.xml"));
+        Assert.Empty(Directory.GetFiles(folder, "*.part"));
+
+        (status, output) = Run("joints", portal);
+        Assert.Equal(0, status);
+        Assert.Equal(1 + 2 * 4, output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+    }
+
+    [Theory]
+    [InlineData("check")]
+    [InlineData("check", "missing.ifc")]
+    [InlineData("check", "a.ifc", "b.ifc")]
+    [InlineData("check", "a.ifc", "--report")]
+    [InlineData("check", "a.ifc", "--colour", "red")]
+    [InlineData("joints", "a.ifc", "--report", "r.xlsx")]
+    [InlineData("fly", "a.ifc")]
+    public void Refuses_what_it_does_not_understand(params string[] args) => Assert.Throws<UserException>(() => Run(args));
+
+    [Theory]
+    [InlineData("""{ "loads": { "floorDead": 3 } }""")] // the unit is part of the name
+    [InlineData("""{ "loads": { "floorDeadKPa": 3500 } }""")]
+    [InlineData("""{ "loads": { "floorDeadKPa": -1 } }""")]
+    [InlineData("""{ "loads": { "openings": [[1, 2]] } }""")]
+    [InlineData("""{ "loads": null }""")]
+    [InlineData("""{ "joints": { "beamToColumn": 1 } }""")]
+    [InlineData("""{ "joints": { "beamToColumn": "loose" } }""")]
+    [InlineData("""{ "materials": [{ "fyMPa": 355 }] }""")]
+    [InlineData("""{ "materials": [{ "match": "x", "fyMPa": 355, "fuMPa": 300 }] }""")]
+    [InlineData("""{ "design": { "netAreaRatio": 0 } }""")]
+    [InlineData("null")]
+    public void Refuses_projects_that_make_no_sense(string text) => Assert.Throws<JsonException>(() => Project.Parse(text));
+
+    [Fact]
+    public void Projects_survive_writing_and_reading()
+    {
+        Project project = Project.Parse("""
+            {
+              // comments are welcome
+              "method": "asd", "title": "Shed",
+              "loads": { "windKPa": 0.5, "span": "twoWay", "openings": [[1, 2, 3.5]] },
+              "joints": { "beamToColumn": "rigid", "columnBase": "auto" },
+              "materials": [{ "match": "mystery", "kind": "steel", "fyMPa": 300, "stiffnessGPa": 205 }],
+            }
+            """);
+        Assert.Equal(project.Write(), Project.Parse(project.Write()).Write());
+        Assert.Equal(JointChoice.Rigid, project.Joints.BeamToColumn);
+        MaterialChoice m = new Materials(project.Materials).Of("Mystery metal");
+        Assert.Equal((300e6, 205e9, false), (m.Material.Fy, m.Material.E, m.Guessed));
+    }
+
+    [Theory]
+    [InlineData("Metal - Steel - 345 MPa", "Steel", 345, 450)]
+    [InlineData("ASTM A992", "Steel", 345, 450)]
+    [InlineData("Steel ASTM A500, Grade B", "Steel", 317, 400)]
+    [InlineData("S355JR", "Steel", 355, 490)]
+    [InlineData("S 275", "Steel", 235, 360)] // not recognised, so the weakest
+    [InlineData("Concrete, Cast-in-Place - 35 MPa", "Concrete", 0, 0)]
+    [InlineData("C30/37", "Concrete", 0, 0)]
+    [InlineData("wood_spruce_beam", "Timber", 0, 0)]
+    [InlineData("Aluminum 6061", "Other", 0, 0)]
+    [InlineData(null, "Steel", 235, 360)]
+    public void Materials_from_their_names(string? name, string kind, double fy, double fu)
+    {
+        MaterialChoice choice = new Materials([]).Of(name);
+        Assert.Equal(kind, choice.Kind.ToString());
+        Assert.Equal((fy * 1e6, fu * 1e6), (choice.Material.Fy, choice.Material.Fu));
+        Assert.Equal(fy == 235, choice.Guessed);
+    }
+
+    [Theory]
+    [InlineData("M_W-Wide Flange:W460X60:W460X60:242236", "W460X60")]
+    [InlineData("HSS6X6X1/4 post", "HSS6X6X1/4")]
+    [InlineData("Beam IPE 300 left", "IPE 300")]
+    [InlineData("L4X4X1/2", "L4X4X1/2")]
+    [InlineData("Column 12", "I 300x150x7.1x10.7")]
+    [InlineData("SWITCH1X2", "I 300x150x7.1x10.7")]
+    public void Sections_from_the_names_of_members(string name, string section) => Assert.Equal(section, SectionNames.Of(
+        new("id", name, MemberRole.Beam, Vec3.Zero, Vec3.UnitX, Vec3.UnitZ, new IShape(0.3, 0.15, 0.0071, 0.0107), null, null, null, null, [])));
+
+    private static (int Status, string Output) Run(params string[] args)
+    {
+        using StringWriter output = new();
+        int status = Program.Execute(args, output, TextWriter.Null);
+        return (status, output.ToString());
+    }
+}

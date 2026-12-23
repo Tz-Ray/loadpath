@@ -1,0 +1,52 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "loadpath.frames": {
+        "type": "Project",
+        "dependencies": {
+          "Loadpath.Model": "[1.0.0, )",
+          "Loadpath.Numerics": "[1.0.0, )"
+        }
+      },
+      "loadpath.ifc": {
+        "type": "Project",
+        "dependencies": {
+          "Loadpath.Model": "[1.0.0, )"
+        }
+      },
+      "loadpath.joining": {
+        "type": "Project",
+        "dependencies": {
+          "Loadpath.Model": "[1.0.0, )"
+        }
+      },
+      "loadpath.loads": {
+        "type": "Project",
+        "dependencies": {
+          "Loadpath.Model": "[1.0.0, )"
+        }
+      },
+      "loadpath.model": {
+        "type": "Project"
+      },
+      "loadpath.numerics": {
+        "type": "Project"
+      },
+      "loadpath.report": {
+        "type": "Project",
+        "dependencies": {
+          "Loadpath.Joining": "[1.0.0, )",
+          "Loadpath.Model": "[1.0.0, )",
+          "Loadpath.Steel": "[1.0.0, )"
+        }
+      },
+      "loadpath.steel": {
+        "type": "Project",
+        "dependencies": {
+          "Loadpath.Model": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

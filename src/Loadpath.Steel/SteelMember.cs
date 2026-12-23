@@ -74,7 +74,10 @@ public sealed record SteelMember(string Id, Section Section, Material Material, 
     /// <summary>Effective net area at the connections, shear lag included (D3), or null if it is not known.</summary>
     public double? EffectiveNetArea { get; init; }
 
-    public IReadOnlyList<DeflectionLimit> DeflectionLimits { get; init; } = [];
+    /// <summary>
+    /// Empty if no limit applies, as for most columns. Null if nobody decided, in which case the check counts as not made.
+    /// </summary>
+    public IReadOnlyList<DeflectionLimit>? DeflectionLimits { get; init; }
 }
 
 /// <summary>Forces and displacements along a member in one load combination.</summary>

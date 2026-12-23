@@ -32,14 +32,14 @@ public static class SteelChecks
         double[] positive =
         [
             member.Length, member.Section.Area, member.Material.E, member.Material.G, member.Lx, member.Ly, member.Lz, member.Kx,
-            member.Ky, member.Kz, member.Cb ?? 1, member.EffectiveNetArea ?? 1, .. member.DeflectionLimits.Select(limit => limit.SpanOver),
+            member.Ky, member.Kz, member.Cb ?? 1, member.EffectiveNetArea ?? 1, .. (member.DeflectionLimits ?? []).Select(limit => limit.SpanOver),
         ];
         Require(positive.All(value => value > 0 && double.IsFinite(value)),
             "lengths, factors, area and stiffness have to be positive");
         Require(double.IsFinite(member.Material.Fy + member.Material.Fu), "the strengths of the material have to be numbers");
         Require(member.EffectiveNetArea is null || member.EffectiveNetArea <= member.Section.Area,
             "the effective net area is more than the gross area");
-        Require(member.DeflectionLimits.All(limit => limit.Combinations is null or { Count: > 0 }),
+        Require((member.DeflectionLimits ?? []).All(limit => limit.Combinations is null or { Count: > 0 }),
             "a deflection limit is meant for no combination at all");
         Require(member.Braces.All(at => at >= 0 && at <= member.Length), "braces have to lie on the member");
         Require(strength.Count > 0, "there are no forces to check");

@@ -68,11 +68,12 @@ public sealed class FrameAnalysis
     public int Unknowns => mesh.Free;
 
     /// <summary>First-order results for every load case and then every combination of the model.</summary>
-    public IReadOnlyList<AnalysisResult> Linear()
+    /// <param name="wanted">Picks combinations by name; null for all.</param>
+    public IReadOnlyList<AnalysisResult> Linear(Func<string, bool>? wanted = null)
     {
         Dictionary<string, double[]> solved = cases.AsParallel().ToDictionary(c => c.Key, c => Solve(factors, Sum([(1, c.Value)])));
-        AnalysisResult[] results = new AnalysisResult[cases.Count + mesh.Model.Combinations.Count];
-        Combination[] all = [.. mesh.Model.Cases.Select(Alone), .. mesh.Model.Combinations];
+        Combination[] all = [.. mesh.Model.Cases.Select(Alone), .. mesh.Model.Combinations.Where(c => wanted?.Invoke(c.Name) ?? true)];
+        AnalysisResult[] results = new AnalysisResult[all.Length];
         Parallel.For(0, all.Length, i =>
         {
             double[] u = new double[mesh.Count];
@@ -112,6 +113,13 @@ public sealed class FrameAnalysis
             tension = next;
         }
         throw new FrameException(FrameProblem.NotConverged, $"the second-order analysis of {combination.Name} does not settle");
+    }
+
+    /// <summary>In how many ways the structure would buckle before the loads have grown by a factor. Far quicker than <see cref="Buckling"/>.</summary>
+    public int BucklingModesBelow(Combination combination, double factor)
+    {
+        (double, LoadVector)[] parts = Parts(combination);
+        return Below(Geometric(Tension(Solve(factors, Sum(parts)), parts, null), -1), factor);
     }
 
     /// <summary>The smallest factors by which the loads must grow for the structure to buckle, with the shapes.</summary>

@@ -1,0 +1,209 @@
+using System.Text;
+using Loadpath.Ifc;
+using Loadpath.Joining;
+using Loadpath.Model;
+using Loadpath.Report;
+using Loadpath.Steel;
+
+namespace Loadpath.Cli;
+
+internal static class Program
+{
+    /// <summary>Everything that was needed was checked and passed.</summary>
+    private const int Fine = 0;
+
+    /// <summary>It ran, but something failed, could not be checked or had to be left out.</summary>
+    private const int NotProven = 1;
+
+    /// <summary>It could not run.</summary>
+    private const int CouldNotRun = 2;
+
+    private const string Help = """
+        loadpath reads the frame of a building from an IFC file, works out how its members are joined, and checks them.
+
+          loadpath init   building.ifc [--project project.json]
+              Writes a project file with the usual assumptions and the materials found, to be edited.
+
+          loadpath joints building.ifc [--project project.json]
+              Lists what every member end was joined to and why, as tab-separated text.
+
+          loadpath check  building.ifc [--project project.json] [--report report.xlsx] [--viewer building.html]
+              Loads the frame, analyses it and checks every steel member against AISC 360-16.
+
+        Exit status: 0 if every member passed, 1 if some failed or could not be checked, 2 if nothing could be done.
+        """;
+
+    public static string Name { get; } = $"loadpath {typeof(Program).Assembly.GetName().Version!.ToString(3)}";
+
+    public static int Main(string[] args)
+    {
+        Console.OutputEncoding = new UTF8Encoding(false);
+        try
+        {
+            return Execute(args, Console.Out, Console.Error);
+        }
+        catch (UserException e)
+        {
+            Console.Error.WriteLine($"loadpath: {e.Message}");
+            return CouldNotRun;
+        }
+    }
+
+    internal static int Execute(string[] args, TextWriter output, TextWriter progress)
+    {
+        if (args.Length == 0 || args[0] is "help" or "--help" or "-h")
+        {
+            output.WriteLine(Help);
+            return args.Length == 0 ? CouldNotRun : Fine;
+        }
+        if (args[0] == "--version")
+        {
+            output.WriteLine(Name);
+            return Fine;
+        }
+        (string file, Dictionary<string, string> options) = args[0] switch
+        {
+            "init" or "joints" => Parse(args, "--project"),
+            "check" => Parse(args, "--project", "--report", "--viewer"),
+            _ => throw new UserException($"there is no command {args[0]}. `loadpath help` lists them"),
+        };
+        string? projectFile = options.GetValueOrDefault("--project");
+        if (args[0] == "init")
+        {
+            projectFile ??= Path.ChangeExtension(file, ".project.json");
+            if (File.Exists(projectFile))
+            {
+                throw new UserException($"{projectFile} exists already and is not overwritten");
+            }
+            Write(projectFile, s => s.Write(Encoding.UTF8.GetBytes(Draft(Read(file, progress)).Write())));
+            output.WriteLine($"Wrote {projectFile}. Check the loads and materials in it.");
+            return Fine;
+        }
+        Project project = projectFile is null ? new Project() : Project.Read(projectFile);
+        PhysicalModel building = Read(file, progress);
+        return args[0] == "joints" ? Joints(building, project, output) : Check(building, project, options, output, progress);
+    }
+
+    private static int Check(PhysicalModel building, Project project, Dictionary<string, string> options, TextWriter output, TextWriter progress)
+    {
+        StudyResult study = Study.Run(building, project, progress.WriteLine);
+        if (options.TryGetValue("--report", out string? report))
+        {
+            ReportData data = new(study.Title, Name, study.Building, study.Joined, study.Model, study.Results, study.Checks)
+            {
+                Notes = study.Notes, Findings = study.Findings, Date = DateTimeOffset.Now,
+            };
+            Write(report, s => CalculationReport.Write(s, data));
+            progress.WriteLine($"wrote {report}");
+        }
+        if (options.TryGetValue("--viewer", out string? viewer))
+        {
+            string page = ViewerData.Page(study);
+            Write(viewer, s => s.Write(Encoding.UTF8.GetBytes(page)));
+            progress.WriteLine($"wrote {viewer}");
+        }
+        Summary.Write(study, output);
+        return study.AllPassed ? Fine : NotProven;
+    }
+
+    private static int Joints(PhysicalModel building, Project project, TextWriter output)
+    {
+        JoinedModel joined = Study.Join(building, project);
+        Dictionary<string, string> names = building.Members.ToDictionary(m => m.Id, m => m.Name);
+        output.WriteLine("member\tname\tend\trule\tjoined to\tgap mm\textension mm\toffset mm\tfixity\tconfidence\twhy");
+        foreach (JointDecision d in joined.Decisions)
+        {
+            output.WriteLine(FormattableString.Invariant(
+                $"{d.Member}\t{Clean(names[d.Member])}\t{d.End}\t{d.Rule}\t{d.JoinedTo}\t{1000 * d.Gap:0.#}\t{1000 * d.Extension:0.#}\t{1000 * d.Offset:0.#}\t{d.Fixity}\t{d.Confidence:0.00}\t{Clean(d.Explanation)}"));
+        }
+        return joined.Decisions.All(d => d.Rule != JointRule.Loose) ? Fine : NotProven;
+
+        static string Clean(string text) => text.ReplaceLineEndings(" ").Replace('\t', ' ');
+    }
+
+    /// <summary>A project file with the usual assumptions, and every material of the building spelled out.</summary>
+    private static Project Draft(PhysicalModel building)
+    {
+        Materials materials = new([]);
+        return new Project
+        {
+            Title = Path.GetFileNameWithoutExtension(building.Source),
+            Materials =
+            [
+                .. building.Members.Select(m => m.Material).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().Order(StringComparer.Ordinal).Select(name =>
+                {
+                    MaterialChoice m = materials.Of(name);
+                    return new ProjectMaterial(name!)
+                    {
+                        Kind = m.Kind, FyMPa = Known(m.Material.Fy), FuMPa = Known(m.Material.Fu), StiffnessGPa = m.Material.E / 1e9, DensityKgPerM3 = m.Material.Density,
+                    };
+                }),
+            ],
+        };
+
+        static double? Known(double pascals) => pascals > 0 ? pascals / 1e6 : null;
+    }
+
+    private static PhysicalModel Read(string file, TextWriter progress)
+    {
+        try
+        {
+            using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+            PhysicalModel building = IfcReader.Read(stream, Path.GetFileName(file));
+            progress.WriteLine($"{building.Source} ({building.Schema}): {building.Members.Count} of {building.Read} members read");
+            if (building.Members.Count > 0)
+            {
+                return building;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new UserException($"cannot read {file}: {e.Message}");
+        }
+        throw new UserException($"{file} has no beams, columns or braces that could be read");
+    }
+
+    /// <summary>Writes a file in one go, so that a failure never leaves half of one behind.</summary>
+    private static void Write(string path, Action<Stream> write)
+    {
+        string part = path + ".part";
+        try
+        {
+            using (FileStream stream = File.Create(part))
+            {
+                write(stream);
+            }
+            File.Move(part, path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new UserException($"cannot write {path}: {e.Message}");
+        }
+    }
+
+    private static (string File, Dictionary<string, string> Options) Parse(string[] args, params string[] allowed)
+    {
+        string? file = null;
+        Dictionary<string, string> options = [];
+        for (int i = 1; i < args.Length; i++)
+        {
+            if (!args[i].StartsWith("--", StringComparison.Ordinal))
+            {
+                file = file is null ? args[i] : throw new UserException($"one building at a time: {file} or {args[i]}");
+            }
+            else if (!allowed.Contains(args[i]))
+            {
+                throw new UserException($"{args[0]} has no option {args[i]}");
+            }
+            else if (i + 1 == args.Length || !options.TryAdd(args[i], args[i + 1]))
+            {
+                throw new UserException($"{args[i]} needs exactly one file name");
+            }
+            else
+            {
+                i++;
+            }
+        }
+        return (file ?? throw new UserException($"{args[0]} needs a building file"), options);
+    }
+}

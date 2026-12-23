@@ -35,8 +35,9 @@ public class MemberCheckTests
     public void Without_service_loads_or_a_limit_deflection_is_not_checked()
     {
         Assert.Equal(Outcome.NotChecked, Lrfd(Beam, EvenLoad(30e3)).Outcome);
-        SteelMember noLimit = Beam with { DeflectionLimits = [] };
+        SteelMember noLimit = Beam with { DeflectionLimits = null };
         Assert.Equal(Outcome.NotChecked, SteelChecks.Check(noLimit, DesignMethod.Lrfd, [EvenLoad(1e3)], [EvenLoad(1e3)]).Outcome);
+        Assert.Equal(Outcome.Passed, SteelChecks.Check(noLimit with { DeflectionLimits = [] }, DesignMethod.Lrfd, [EvenLoad(1e3)]).Outcome);
     }
 
     public static TheoryData<string, SectionShape, string> NotCovered => new()

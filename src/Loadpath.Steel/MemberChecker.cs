@@ -369,10 +369,15 @@ internal sealed class MemberChecker
     private void Deflection()
     {
         const string Name = "Deflection";
-        if (_member.DeflectionLimits.Count == 0 || _service.Count == 0)
+        if (_member.DeflectionLimits is { Count: 0 })
         {
-            string reason = _member.DeflectionLimits.Count == 0 ? "no limit is given" : "no service combination is given";
-            _checks.Add(Unchecked(Name, "L3", reason));
+            _checks.Add(NotRequired(Name, "L3", "no limit applies to this member"));
+            return;
+        }
+
+        if (_member.DeflectionLimits is null || _service.Count == 0)
+        {
+            _checks.Add(Unchecked(Name, "L3", _member.DeflectionLimits is null ? "no limit is given" : "no service combination is given"));
             return;
         }
 

@@ -1,0 +1,221 @@
+using System.Text.Json;
+using Loadpath.Joining;
+using Loadpath.Model;
+using Loadpath.Steel;
+
+namespace Loadpath.Cli.Tests;
+
+public class StudyTests
+{
+    private static readonly SectionShape Heavy = new IShape(0.3, 0.3, 0.011, 0.019, 0.027);
+    private static readonly SectionShape Deep = new IShape(0.45, 0.19, 0.0094, 0.0146, 0.021);
+    private static readonly SectionShape Light = new IShape(0.3, 0.15, 0.0071, 0.0107, 0.015);
+    private static readonly SectionShape Tube = new PipeShape(0.1143, 0.005);
+
+    private const double Bay = 6, Height = 4;
+
+    /// <summary>
+    /// Four columns with two storeys. On each floor two girders along X carry a secondary beam in their middle, and two beams
+    /// along Y close the square. Braces in two sides of each direction and storey unless they are left out.
+    /// </summary>
+    private static PhysicalModel House(bool braced = true)
+    {
+        List<PhysicalMember> members = [];
+        foreach ((double x, double y) in new[] { (0.0, 0.0), (Bay, 0), (Bay, Bay), (0, Bay) })
+        {
+            Add($"C{x}{y}", MemberRole.Column, new(x, y, 0), new(x, y, 2 * Height), Vec3.UnitY, Heavy);
+        }
+        for (int floor = 1; floor <= 2; floor++)
+        {
+            double z = floor * Height;
+            foreach (double at in new[] { 0, Bay })
+            {
+                Add($"G{at}/{floor}", MemberRole.Beam, new(0, at, z), new(Bay, at, z), Vec3.UnitZ, Deep);
+                Add($"E{at}/{floor}", MemberRole.Beam, new(at, 0, z), new(at, Bay, z), Vec3.UnitZ, Light);
+                if (braced)
+                {
+                    Add($"X{at}/{floor}", MemberRole.Brace, new(0, at, z - Height), new(Bay, at, z), Vec3.UnitY, Tube);
+                    Add($"Y{at}/{floor}", MemberRole.Brace, new(at, 0, z - Height), new(at, Bay, z), Vec3.UnitX, Tube);
+                }
+            }
+            Add($"S{floor}", MemberRole.Beam, new(Bay / 2, 0, z), new(Bay / 2, Bay, z), Vec3.UnitZ, Light);
+        }
+        return new("house.ifc", "IFC4", members, members.Count, []);
+
+        void Add(string id, MemberRole role, Vec3 from, Vec3 to, Vec3 up, SectionShape shape) =>
+            members.Add(new(id, "Member " + id, role, from, to, up, shape, "S355", $"Level {(int)(Math.Max(from.Z, to.Z) / Height)}", null, null, []));
+    }
+
+    private static Project Plain => new() { Loads = new() { FloorDeadKPa = 3, FloorLiveKPa = 2, RoofDeadKPa = 1, RoofLiveKPa = 1.5, WindKPa = 0.8, Span = Loads.Span.OneWay } };
+
+    [Fact]
+    public void Everything_that_is_loaded_reaches_the_ground()
+    {
+        StudyResult study = Study.Run(House(), Plain);
+        Assert.Empty(study.Unstable);
+        Assert.DoesNotContain(study.Findings, f => f.Severity != Severity.Note);
+        const double Area = Bay * Bay;
+        Near(2000 * Area, Down("L"), 1e-6);
+        Near(1500 * Area, Down("Lr"), 1e-6);
+        double steel = study.Model.Members.Sum(m => m.Section.Area * 7850 * 9.80665 * Length(study.Model, m));
+        Near(3000 * Area + 1000 * Area + steel, Down("D"), 1e-6);
+        // Pushed sideways, half of the lowest storey's wind goes straight into the ground.
+        Near(800 * Bay * 1.5 * Height, -study.Results.First(r => r.Name == "WX").Reactions.Values.Sum(r => r.Force.X), 1e-6);
+        AnalysisResult factored = study.Results.First(r => r.Name.StartsWith("1.2D + 1.6L + 0.5Lr", StringComparison.Ordinal));
+        Assert.True(factored.SecondOrder);
+        Near(1.2 * Down("D") + 1.6 * Down("L") + 0.5 * Down("Lr"), factored.Reactions.Values.Sum(r => r.Force.Z), 1e-6);
+
+        double Down(string load) => study.Results.First(r => r.Name == load).Reactions.Values.Sum(r => r.Force.Z);
+    }
+
+    /// <summary>The secondary beam, worked out by hand: a simple beam that carries half of the floor.</summary>
+    [Fact]
+    public void Secondary_beam_by_hand()
+    {
+        StudyResult study = Study.Run(House(), Plain);
+        MemberCheck check = study.Checks.Single(c => c.Member == "S1");
+        Check bending = check.Checks.First(c => c.Name.Contains("bending", StringComparison.OrdinalIgnoreCase) && c.Clause.StartsWith('F') && c.Demand > 1000);
+        double area = Sections.Of("", Light).Area;
+        double load = 1.2 * (3000 * Bay / 2 + area * 7850 * 9.80665) + 1.6 * 2000 * Bay / 2;
+        Near(load * Bay * Bay / 8, bending.Demand!.Value, 2e-3);
+        // The floor holds its top flange, so it reaches its plastic moment.
+        Near(0.9 * 355e6 * Sections.Of("", Light).Zy, bending.Capacity!.Value, 1e-9);
+        Assert.Equal(Outcome.Passed, check.Outcome);
+
+        double span = Bay;
+        double sag = 5 * 2000 * (Bay / 2) * Math.Pow(span, 4) / (384 * 200e9 * Sections.Of("", Light).Iy);
+        Check live = check.Checks.Single(c => c.Name.Contains("L/360", StringComparison.Ordinal));
+        Assert.InRange(live.Demand!.Value, sag, 1.15 * sag); // shear adds a little
+    }
+
+    [Fact]
+    public void Runs_end_where_something_holds_both_ways()
+    {
+        StudyResult study = Study.Run(House(), Plain);
+        Run girder = Assert.Single(study.Runs, r => r.Source.Id == "G0/1");
+        Assert.Equal("G0/1", girder.Id);
+        Assert.Equal(2, girder.Pieces.Count);
+        Near(Bay / 2, Assert.Single(girder.HeldAlongY), 1e-9);
+        Assert.Empty(girder.HeldAlongZ); // a beam does not hold up another one it is hung from
+        Run[] column = [.. study.Runs.Where(r => r.Source.Id == "C00")];
+        Assert.Equal(["C00/1", "C00/2"], column.Select(r => r.Id));
+        Assert.All(study.Runs, r => Assert.Null(r.Free));
+        Assert.All(study.Runs, r => Assert.Equal(r.Length, r.Stations(study.Results[0])[^1].At, 1e-9));
+    }
+
+    [Fact]
+    public void Frames_without_braces_get_rigid_joints_and_it_says_so()
+    {
+        StudyResult study = Study.Run(House(braced: false), Plain);
+        Assert.Contains(study.Findings, f => f.Code == "joints-made-rigid");
+        Assert.DoesNotContain(study.Findings, f => f.Code is "prop" or "mechanism");
+        Assert.Contains(study.Joined.Decisions, d => d.Fixity == Fixity.Rigid && d.Explanation.EndsWith("because the frame would be loose otherwise.", StringComparison.Ordinal));
+        // What the project states is never changed. Then only imaginary props are left.
+        StudyResult propped = Study.Run(House(braced: false), Plain with { Joints = new() { BeamToColumn = JointChoice.Pinned, BeamToBeam = JointChoice.Pinned, ColumnBase = JointChoice.Pinned } });
+        Assert.DoesNotContain(propped.Findings, f => f.Code == "joints-made-rigid");
+        Assert.Contains(propped.Findings, f => f.Code == "prop" && f.Severity == Severity.Error);
+        Assert.False(propped.AllPassed);
+    }
+
+    /// <summary>Walls take the wind, so nothing is left for the columns but to stand.</summary>
+    [Fact]
+    public void Walls_can_hold_the_floors()
+    {
+        StudyResult study = Study.Run(House(braced: false), Plain with { Joints = new() { FloorsHeld = true } });
+        Assert.DoesNotContain(study.Findings, f => f.Severity != Severity.Note);
+        AnalysisResult wind = study.Results.First(r => r.Name == "WX");
+        HashSet<string> walls = [.. study.Model.Springs.Select(s => s.Node)];
+        Assert.Equal(4, walls.Count);
+        Near(800 * Bay * 1.5 * Height, -wind.Reactions.Where(r => walls.Contains(r.Key)).Sum(r => r.Value.Force.X), 1e-3);
+    }
+
+    /// <summary>ASD and LRFD have to agree where live load is three times the dead load, which is how the safety factors were set.</summary>
+    [Fact]
+    public void Methods_agree_where_they_should()
+    {
+        Project loads = Plain with { Loads = Plain.Loads with { FloorDeadKPa = 2, FloorLiveKPa = 6, RoofLiveKPa = 0, WindKPa = 0 } };
+        double lrfd = Ratio(DesignMethod.Lrfd), asd = Ratio(DesignMethod.Asd);
+        Assert.InRange(asd / lrfd, 0.96, 1.04);
+
+        double Ratio(DesignMethod method) =>
+            Study.Run(House(), loads with { Method = method }).Checks.Single(c => c.Member == "S1").Checks.First(c => c.Clause.StartsWith('F') && c.Ratio > 0.1).Ratio!.Value;
+    }
+
+    /// <summary>An angle used as a beam: its section and its axes have to be turned together, or it would sag in the wrong direction.</summary>
+    [Fact]
+    public void Angles_bend_about_their_principal_axes()
+    {
+        AngleShape angle = new(0.1, 0.1, 0.01);
+        PhysicalModel alone = new("angle.ifc", "IFC4",
+        [
+            new("column", "Column", MemberRole.Column, Vec3.Zero, new(0, 0, 3), Vec3.UnitY, Heavy, "S355", null, null, null, []),
+            new("arm", "Arm", MemberRole.Beam, new(0, 0, 3), new(2, 0, 3), Vec3.UnitZ, angle, "S355", null, null, null, []),
+        ], 2, []);
+        StudyResult study = Study.Run(alone, Plain with { Joints = new() { BeamToColumn = JointChoice.Rigid, ColumnBase = JointChoice.Rigid } });
+        Member arm = study.Model.Members.Single(m => m.Source == "arm");
+        Assert.NotEqual(1, arm.Up.Normalized().Z, 0.1);
+        // From I about the legs' directions: with w down along z, uz = w L^4/(8E) Iz/(Iy Iz - Iyz^2), uy = -uz Iyz/Iz.
+        Section legs = Sections.Of("", angle);
+        double product = (arm.Section.Iy - arm.Section.Iz) / 2; // equal legs: the axes turn by 45 degrees
+        double w = legs.Area * 7850 * 9.80665, reach = Length(study.Model, arm);
+        double uz = w * Math.Pow(reach, 4) / (8 * 200e9) * legs.Iz / (legs.Iy * legs.Iz - product * product);
+        AnalysisResult own = study.Results.First(r => r.Name == "D");
+        Vec3 tip = own.Members[arm.Id].Stations[^1].Displacement, root = own.Members[arm.Id].Stations[0].Displacement;
+        double turned = own.Nodes[arm.Start].Rotation.Y * reach; // the column leans a little
+        Near(uz, root.Z - tip.Z - turned, 0.01);
+        Near(uz * Math.Abs(product) / legs.Iz, Math.Abs(tip.Y - root.Y), 0.01);
+    }
+
+    [Fact]
+    public void Lattices_carry_load_but_are_not_judged()
+    {
+        PhysicalModel house = House();
+        house = house with { Members = [.. house.Members.Select(m => m.Id == "S1" ? m with { Shape = new RectangleShape(0.356, 0.0735), OpenworkArea = 0, Material = null } : m)] };
+        StudyResult study = Study.Run(house, Plain);
+        Assert.DoesNotContain(study.Checks, c => c.Member == "S1");
+        Assert.False(study.AllPassed);
+        Section joist = study.Model.Members.Single(m => m.Source == "S1").Section;
+        Near(10, joist.Area * 7850, 1e-9);
+        // The Steel Joist Institute gives 56 lb/ft live load at L/360 for a 14K1 over 28 ft, which means about 32 in4.
+        Assert.InRange(joist.Iy / Math.Pow(0.0254, 4), 25, 60);
+    }
+
+    [Fact]
+    public void Viewer_data_keep_the_contract()
+    {
+        StudyResult study = Study.Run(House(), Plain);
+        study = study with { Title = "</script><b>" };
+        string text = ViewerData.Json(study);
+        Assert.DoesNotContain("<", text, StringComparison.Ordinal);
+        using JsonDocument json = JsonDocument.Parse(text);
+        JsonElement root = json.RootElement;
+        Assert.Equal("</script><b>", root.GetProperty("title").GetString());
+        int nodes = root.GetProperty("nodes").GetArrayLength(), members = root.GetProperty("members").GetArrayLength();
+        Assert.Equal(study.Model.Members.Count, members);
+        Assert.Equal(2 * study.Building.Members.Count, root.GetProperty("decisions").GetArrayLength());
+        foreach (JsonElement member in root.GetProperty("members").EnumerateArray())
+        {
+            Assert.InRange(member.GetProperty("start").GetInt32(), 0, nodes - 1);
+            Assert.InRange(member.GetProperty("section").GetInt32(), 0, root.GetProperty("sections").GetArrayLength() - 1);
+            JsonElement check = member.GetProperty("check");
+            Assert.True(check.GetProperty("outcome").GetString() == "Passed", $"{member.GetProperty("name")}: {check}");
+        }
+        foreach (JsonElement result in root.GetProperty("results").EnumerateArray())
+        {
+            Assert.Equal(3 * nodes, result.GetProperty("nodes").GetArrayLength());
+            Assert.Equal(members, result.GetProperty("members").GetArrayLength());
+            Assert.All(result.GetProperty("members").EnumerateArray(), m => Assert.Equal(3 * m.GetProperty("at").GetArrayLength(), m.GetProperty("move").GetArrayLength()));
+        }
+        Assert.Equal(["Case", "Combination"], root.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("kind").GetString()!).Distinct());
+        Assert.NotEmpty(root.GetProperty("modes").EnumerateArray());
+    }
+
+    private static double Length(AnalysisModel model, Member m)
+    {
+        Dictionary<string, Vec3> at = model.Nodes.ToDictionary(n => n.Id, n => n.Position);
+        return (at[m.End] + m.EndOffset - at[m.Start] - m.StartOffset).Length;
+    }
+
+    private static void Near(double expected, double actual, double relative) =>
+        Assert.InRange(actual, expected - relative * Math.Abs(expected), expected + relative * Math.Abs(expected));
+}

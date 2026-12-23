@@ -105,6 +105,24 @@ public class LoadingTests
         Assert.DoesNotContain("NX(D)", c.Factors.Keys);
     }
 
+    /// <summary>C2.2b(4) of AISC 360-16 wants them beside wind and earthquake where the frame is slender, pushing the same way.</summary>
+    [Fact]
+    public void Notional_loads_push_with_the_wind()
+    {
+        LoadedFrame frame = Apply(new() { FloorDead = 3000, FloorLive = 2000, Wind = 500, SeismicCoefficient = 0.1 });
+        Combination[] lateral = [.. frame.Model.Combinations.Where(c => c.Factors.Keys.Any(k => k[0] is 'W' or 'E'))];
+        Assert.Equal(20, lateral.Length); // three with wind and two with earthquake, each from four sides
+        foreach (Combination c in lateral)
+        {
+            (string push, double by) = c.Factors.Single(f => f.Key[0] is 'W' or 'E');
+            Assert.Equal(Math.Sign(by) * c.Factors["D"], c.Factors[$"N{push[1]}(D)"]);
+            Assert.Equal(Math.Sign(by) * c.Factors.GetValueOrDefault("L"), c.Factors.GetValueOrDefault($"N{push[1]}(L)"));
+            Assert.DoesNotContain(c.Factors.Keys, k => k[0] == 'N' && k[1] != push[1]);
+        }
+        Assert.Equal(lateral.Length, lateral.Select(c => c.Name).Distinct().Count());
+        Assert.Contains(frame.Notes, n => n.Contains("wind", StringComparison.Ordinal) && n.StartsWith("Out-of-plumb", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Says_when_there_is_no_floor()
     {

@@ -16,7 +16,7 @@ defaults and the materials it found, to be edited.
     "windKPa": 1.0,                 // on the outline of the frame, along X and Y, both ways; see below
     "seismicCoefficient": 0,        // share of the weight that acts sideways, spread over the height ...
     "seismicExponent": 1,           // ... in proportion to weight × height to this power
-    "notional": 0.002,              // share of the gravity load that acts sideways when there is no wind or earthquake: columns out of plumb
+    "notional": 0.002,              // share of the gravity load that acts sideways, with the wind or earthquake if there is one: columns out of plumb
     "span": "auto",                 // "oneWay": floors span the shorter way; "twoWay": they rest on the nearest beam; "auto": see below
     "rigidFloors": true,            // floors do not change shape in their own plane
     "openings": [[12.5, 3.0, 4.2]]  // a point in each bay without a floor, such as stairs, or beside beams that carry none
@@ -66,6 +66,9 @@ and half of the wall above it, and what lies between the eaves and the ridge goe
 storey goes to the ground directly**, so the frame never gets the whole outline. The report has both areas. Parts that stand behind
 each other above a common floor, and structures that are not joined, do not shelter each other. Between beams of one height that
 enclose no bay, the wall goes on across gaps of up to 12 m. Friction, uplift and pressure inside the building are left out.
+
+**Columns out of plumb.** AISC 360-16 lets notional loads be left out beside wind and earthquake where second-order effects are
+small (C2.2b(4)). The program always adds them, in the direction of the wind or the earthquake. That is allowed and on the safe side.
 
 **Joints.** With "auto", all joints start out pinned. If a part of the frame can then move freely, or would buckle under its loads,
 the program looks at how it moves and makes rigid the joints that turn most. Each time it says how many, where and why. Where

@@ -35,7 +35,7 @@ public sealed record LoadingOptions
 
     /// <summary>
     /// Sideways share of the gravity loads that stands for a frame that is not perfectly plumb. 0.002 follows C2.2b of
-    /// AISC 360-16. Applied where no other sideways load acts.
+    /// AISC 360-16. It acts in every combination; where there is wind or earthquake, in the same direction.
     /// </summary>
     public double Notional { get; init; } = 0.002;
 
@@ -203,6 +203,11 @@ public static class Loading
     /// The basic combinations for strength of ASCE/SEI 7-16, section 2.3 for LRFD and 2.4 for ASD, as far as the load cases go.
     /// Earthquake forces are taken as they are, without vertical shaking or overstrength.
     /// </summary>
+    /// <remarks>
+    /// C2.2b(4) of AISC 360-16 lets notional loads be left out beside wind and earthquake if the frame drifts at most 1.7 times as far
+    /// on the deflected structure as in first order. They are always added here. That is allowed, it is on the safe side, and it
+    /// needs no second set of combinations that depends on the outcome of the first. In a stiff frame they are small beside the wind.
+    /// </remarks>
     internal static IReadOnlyList<Combination> Combine(IReadOnlyCollection<string> cases, Design design)
     {
         (double D, double L, double Lr, double W, double E)[] rows = design == Design.Lrfd
@@ -224,12 +229,11 @@ public static class Loading
             if (w != 0 || e != 0)
             {
                 (string kind, double factor) = w != 0 ? ("W", w) : ("E", e);
-                foreach (string direction in Directions)
+                foreach (string direction in Directions.Where(d => cases.Contains(kind + d)))
                 {
-                    if (cases.Contains(kind + direction))
+                    foreach (int sign in new[] { 1, -1 })
                     {
-                        Put([.. gravity, (kind + direction, factor)]);
-                        Put([.. gravity, (kind + direction, -factor)]);
+                        Put([.. gravity, (kind + direction, sign * factor), .. Notional(gravity, direction, sign)]);
                     }
                 }
             }
@@ -237,9 +241,9 @@ public static class Loading
             {
                 foreach (string direction in Directions)
                 {
-                    foreach (double sign in new[] { 1.0, -1.0 })
+                    foreach (int sign in new[] { 1, -1 })
                     {
-                        Put([.. gravity, .. gravity.Select(g => ($"N{direction}({g.Case})", sign * g.Factor))]);
+                        Put([.. gravity, .. Notional(gravity, direction, sign)]);
                     }
                 }
             }
@@ -249,6 +253,9 @@ public static class Loading
             }
         }
         return result;
+
+        IEnumerable<(string Case, double Factor)> Notional(List<(string Case, double Factor)> gravity, string direction, int sign) =>
+            gravity.Select(g => ($"N{direction}({g.Case})", sign * g.Factor)).Where(n => cases.Contains(n.Item1));
 
         void Put(List<(string Case, double Factor)> parts)
         {
@@ -292,7 +299,7 @@ public static class Loading
         }
         if (o.Notional > 0)
         {
-            notes.Add(FormattableString.Invariant($"Out-of-plumb: {o.Notional:0.####} of the gravity loads act sideways in combinations without wind or earthquake."));
+            notes.Add(FormattableString.Invariant($"Out-of-plumb: {o.Notional:0.####} of the gravity loads act sideways in every combination, in the direction of the wind or the earthquake if there is one."));
         }
         if (rigid > 0)
         {

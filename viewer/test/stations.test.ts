@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Member } from '../src/data/types.ts';
 import { curveAt, finely, moveAt, peaks, stretches, valueAt } from '../src/scene/stations.ts';
-import { sag, whole } from '../src/ui/detail.ts';
+import { curves, sag, whole } from '../src/ui/detail.ts';
 import { lay } from '../src/ui/plot.ts';
 
 const near = (a: number, b: number, tolerance = 1e-9): void => assert.ok(Math.abs(a - b) <= tolerance, `${a} is not ${b}`);
@@ -84,6 +85,18 @@ test('numbers at the ends stay inside the drawing', () => {
 test('a diagram of zeros is a line in the middle', () => {
     const { zero, areas, labels } = lay({ at: [0, 5], values: [0, 0], format: String }, { width: 300, height: 80 });
     assert.deepEqual([zero, areas.length, labels.length], [40, 0, 0]);
+});
+
+test('a force that is written as 0 is drawn as none', () => {
+    const flat = (v: number): number[] => at.map(() => v);
+    const none = flat(0);
+    const beam = (n: number) => ({ at, move: at.flatMap(() => [0, 0, 0]), n: flat(n), vy: none, vz, t: none, my, mz: none });
+    const drawn = (n: number): readonly number[] => curves({ model: { piece: () => ({ axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }) as unknown as Member } },
+        { pieces: [0], offsets: [0] }, { members: [beam(n)] }).find((c) => c.title === 'N')!.values;
+    // Rounding beside a shear of 40 kN.
+    assert.deepEqual(drawn(0.5), none);
+    assert.deepEqual(drawn(-4.9), none);
+    assert.deepEqual(drawn(6), flat(6));
 });
 
 test('pieces are put end to end, and deflection is measured between the ends', () => {

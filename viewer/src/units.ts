@@ -29,13 +29,16 @@ const UNITS: Record<Quantity, { per: number; unit: string }> = {
 
 export const unitOf = (quantity: Quantity): string => UNITS[quantity].unit;
 
+/** Whether a value is written as 0: tenths of a newton or of a micrometre say nothing. */
+export const isNothing = (value: number, quantity: Quantity): boolean => Math.abs(value) / UNITS[quantity].per < 0.005;
+
 /** `scale` is the largest value in sight: what is a millionth of it is rounding, and is shown as 0. */
 export function show(value: number, quantity: Quantity, scale = 0): string {
     const { per, unit } = UNITS[quantity];
-    const v = Math.abs(value) < 1e-6 * Math.abs(scale) ? 0 : value / per;
+    const shown = Math.abs(value) < 1e-6 * Math.abs(scale) ? 0 : value;
+    const v = shown / per;
     if (quantity === 'length') return `${fixed(v, 2)}${NBSP}${unit}`;
-    // Tenths of a newton or of a micrometre say nothing.
-    return `${Math.abs(v) < 0.005 ? '0' : Math.abs(v) >= 100 ? fixed(v, 0) : significant(v, Math.abs(v) < 1 ? 2 : 3)}${NBSP}${unit}`;
+    return `${isNothing(shown, quantity) ? '0' : Math.abs(v) >= 100 ? fixed(v, 0) : significant(v, Math.abs(v) < 1 ? 2 : 3)}${NBSP}${unit}`;
 }
 
 /** Two decimals, and more where two would hide on which side of 1 it is: 1.004 is not 1.00. */

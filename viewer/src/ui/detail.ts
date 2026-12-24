@@ -8,7 +8,7 @@ import { profileOf } from '../geometry/outline.ts';
 import { finely, moveAt, peaks } from '../scene/stations.ts';
 import { FORCE_NAMES } from '../scene/layers.ts';
 import { isLoose } from '../scale/colour.ts';
-import { fixed, ratio, show, significant } from '../units.ts';
+import { fixed, isNothing, ratio, show, significant } from '../units.ts';
 import { type Child, fill, h, svg, swatch } from './dom.ts';
 import { remark } from './findings.ts';
 import { jointSwatch } from './joints.ts';
@@ -85,7 +85,7 @@ function check(context: Context, p: Physical): HTMLElement {
         h('p', { class: 'verdict' }, p.ratio !== null && h('strong', {}, ratio(p.ratio)), h('span', {}, STATUS[p.status])), ...parts);
 }
 
-function curves(context: Context, p: Physical, result: Result): Curve[] {
+export function curves(context: { model: Pick<Context['model'], 'piece'> }, p: Pick<Physical, 'pieces' | 'offsets'>, result: Pick<Result, 'members'>): Curve[] {
     const all = whole(p, result);
     if (!all) return [];
     const { axes } = context.model.piece(p.pieces[0]!);
@@ -93,7 +93,9 @@ function curves(context: Context, p: Physical, result: Result): Curve[] {
     const force = (f: Force): Curve => {
         const { name, long, quantity } = FORCE_NAMES[f];
         const scale = largest(f);
-        return { title: name, note: long, at: all.at, values: all[f].map((v) => (Math.abs(v) < 1e-6 * scale ? 0 : v)), format: (v) => show(v, quantity, scale) };
+        // Rounding is as large as the largest value where there is no force. A diagram of it would show a force labelled 0 kN.
+        const none = isNothing(scale, quantity);
+        return { title: name, note: long, at: all.at, values: all[f].map((v) => (none || Math.abs(v) < 1e-6 * scale ? 0 : v)), format: (v) => show(v, quantity, scale) };
     };
     // The lesser ones only where they are more than rounding or a trifle beside the main ones.
     const matters = (f: Force, beside: Force): boolean => largest(f) > 0.02 * largest(beside) && largest(f) > 1;

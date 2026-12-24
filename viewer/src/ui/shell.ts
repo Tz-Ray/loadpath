@@ -13,7 +13,7 @@ import { joints, outcome } from './joints.ts';
 import { overview } from './overview.ts';
 import { type Context, verdict } from './parts.ts';
 import { deflection, forces, loads } from './results.ts';
-import { batch, effect } from './signal.ts';
+import { batch, effect, lasting } from './signal.ts';
 
 const KEYS: readonly [string, string][] = [
     ['Drag', 'turn'],
@@ -135,7 +135,7 @@ export function shell(root: HTMLElement): Shell {
                 panel.setAttribute('aria-labelledby', `tab-${tab}`);
                 // Built when it is first opened, and kept, so that it stays as it was left.
                 if (!made.has(tab)) {
-                    const element = panels[tab]();
+                    const element = lasting(panels[tab]);
                     made.set(tab, element);
                     panel.append(element);
                 }

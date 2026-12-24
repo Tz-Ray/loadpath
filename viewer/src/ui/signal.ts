@@ -117,3 +117,14 @@ export function effect(run: () => void): void {
     });
     again();
 }
+
+/** Makes something that outlives the effect in which it is made. What is read meanwhile does not make that effect run again. */
+export function lasting<T>(make: () => T): T {
+    const [outerOwner, outerReading] = [owner, reading];
+    owner = reading = null;
+    try {
+        return make();
+    } finally {
+        [owner, reading] = [outerOwner, outerReading];
+    }
+}

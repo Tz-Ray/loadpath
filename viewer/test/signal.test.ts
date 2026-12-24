@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { batch, computed, effect, signal } from '../src/ui/signal.ts';
+import { batch, computed, effect, lasting, signal } from '../src/ui/signal.ts';
 
 test('an effect runs again when what it read has changed, and only then', () => {
     const [a, b] = [signal(1), signal(10)];
@@ -55,4 +55,26 @@ test('effects inside an effect end when it runs again', () => {
     runs = 0;
     inner.set(1);
     assert.equal(runs, 1);
+});
+
+test('what is made to last goes on after the effect that made it has run again', () => {
+    const [tab, value] = [signal('a'), signal(0)];
+    const seen: number[] = [];
+    let made = false;
+    let runs = 0;
+    effect(() => {
+        tab();
+        runs++;
+        if (made) return;
+        made = true;
+        lasting(() => {
+            value();
+            effect(() => void seen.push(value()));
+        });
+    });
+    value.set(1);
+    tab.set('b');
+    value.set(2);
+    assert.deepEqual(seen, [0, 1, 2]);
+    assert.equal(runs, 2); // for the tab, not for what was read while making
 });

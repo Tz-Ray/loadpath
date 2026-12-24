@@ -148,6 +148,44 @@ const TESTS = {
         assert.notEqual(await page.evaluate('getComputedStyle(document.activeElement).outlineStyle'), 'none');
     }),
 
+    'a panel that is opened again still follows what is chosen': () => using(calm, async (page) => {
+        const pressed = (list) => page.evaluate(`document.querySelector('#panel > :not([hidden]) ${list} [aria-pressed="true"]')?.textContent`);
+        const visit = async (...tabs) => {
+            for (const tab of tabs) await press(page, `#tab-${tab}`);
+        };
+        await visit('forces', 'loads', 'forces');
+        await press(page, '#panel > :not([hidden]) .choice button:nth-child(3)');
+        assert.equal(await page.evaluate('loadpath.state.force()'), 'n');
+        assert.equal(await pressed('.choice'), 'N');
+        assert.match(await text(page, '#panel'), /Axial force/);
+
+        await visit('overview');
+        await press(page, '#panel > :not([hidden]) .choice button:nth-child(2)');
+        assert.equal(await pressed('.choice'), 'Role');
+        assert.match(await text(page, '#panel .legend'), /Beam/);
+
+        await visit('deflection', 'loads', 'deflection');
+        await page.evaluate(`loadpath.state.shape.set({ kind: 'mode', index: 0 })`);
+        await page.still();
+        assert.match(await text(page, '#panel > :not([hidden]) .row[aria-current="true"]'), /Sway of the building/);
+
+        await visit('loads');
+        await page.evaluate('loadpath.state.loadCase.set(1)');
+        await page.still();
+        assert.equal(await page.evaluate(`document.querySelector('#panel > :not([hidden]) select').value`), '1');
+        assert.match(await text(page, '#panel'), new RegExp(`${doc.loads[1].lines.length.toLocaleString('en')} loads along members`));
+
+        await visit('joints', 'findings', 'joints');
+        const order = () => page.evaluate(`document.querySelector('#panel > :not([hidden]) [data-joint][aria-current="true"]')?.dataset.joint`);
+        await page.evaluate(`document.querySelectorAll('[data-joint]')[2].click()`);
+        await page.still();
+        assert.equal(await order(), String(await page.evaluate('loadpath.state.joint()')));
+
+        await visit('findings');
+        await press(page, '#panel > :not([hidden]) .choice.several button:nth-child(3)');
+        assert.equal(await page.evaluate(`document.querySelector('.choice.several button:nth-child(3)').getAttribute('aria-pressed')`), 'false');
+    }),
+
     'the least sure joint comes first, and a click flies to it': () => using({}, async (page) => {
         await press(page, '#tab-joints');
         assert.match(await text(page, '[data-joint]'), /loose/);

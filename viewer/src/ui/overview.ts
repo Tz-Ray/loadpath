@@ -1,5 +1,5 @@
 import type { Physical, Status, Summary } from '../data/model.ts';
-import { type ColourBy, COLOURINGS, type Colouring, FAILED, UNCHECKED, UTILISATION } from '../scale/colour.ts';
+import { type ColourBy, COLOURINGS, type Colouring, FAILED, PARTLY, UNCHECKED, UTILISATION } from '../scale/colour.ts';
 import { plural, ratio } from '../units.ts';
 import { fill, h, swatch } from './dom.ts';
 import { choice, type Context, longList, verdict, whereOf } from './parts.ts';
@@ -25,6 +25,7 @@ const STATUS_ORDER: Status[] = ['failed', 'partly', 'passed', 'unchecked', 'exem
 function swatchOf(p: Physical): HTMLElement {
     if (p.status === 'failed') return swatch(FAILED);
     if (p.status === 'unchecked') return swatch(UNCHECKED, 'striped');
+    if (p.status === 'partly') return swatch(PARTLY, 'striped');
     return swatch(p.ratio === null ? '#c4c6c4' : (UTILISATION.find((u) => p.ratio! <= u.upTo) ?? UTILISATION[0]).colour);
 }
 

@@ -20,7 +20,7 @@ export const STATUS: Record<Status, string> = { failed: 'Fails', unchecked: 'Not
 /** What to write where there is room for one number. */
 export function verdict({ status, ratio: r }: Pick<Physical, 'status' | 'ratio'>): string {
     if (status === 'unchecked') return 'not checked';
-    return r === null ? { failed: 'fails', partly: 'not checked', passed: 'passes', exempt: 'none needed' }[status] : ratio(r);
+    return r === null ? { failed: 'fails', partly: 'not checked', passed: 'passes', exempt: 'none needed' }[status] : status === 'partly' ? `${ratio(r)}, open` : ratio(r);
 }
 
 /** Section and storey, for a list. Many files name members after their section: once is enough. */

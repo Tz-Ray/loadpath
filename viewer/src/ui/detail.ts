@@ -59,7 +59,7 @@ function check(context: Context, p: Physical): HTMLElement {
     const place = c && show(p.offsets[p.pieces.indexOf(p.governing)]! + c.at, 'length');
     const parts: Child[] = [];
     if (p.ratio !== null) {
-        const bar = h('div', { class: 'gauge', 'aria-hidden': 'true' }, h('span', { class: p.status === 'unchecked' ? 'fill striped' : 'fill' }));
+        const bar = h('div', { class: 'gauge', 'aria-hidden': 'true' }, h('span', { class: p.status === 'unchecked' || p.status === 'partly' ? 'fill striped' : 'fill' }));
         bar.style.setProperty('--share', String(clamp(p.ratio / 1.25, 0, 1)));
         parts.push(bar);
     }

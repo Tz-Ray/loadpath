@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { frame } from '../sample/frame.mjs';
-import { Model } from '../src/data/model.ts';
+import { Model, statusOf } from '../src/data/model.ts';
 import type { Decision, Doc } from '../src/data/types.ts';
 import { fromSlider, magnification, round125, toSlider } from '../src/scale/auto.ts';
-import { COLOURINGS, confidenceClass, CONFIDENCE, FAILED, LOOSE_CLASS, MOVEMENT, rgb, type Rgb, UNCHECKED, UTILISATION } from '../src/scale/colour.ts';
+import { COLOURINGS, confidenceClass, CONFIDENCE, FAILED, LOOSE_CLASS, MOVEMENT, PARTLY, rgb, type Rgb, UNCHECKED, UTILISATION } from '../src/scale/colour.ts';
 import { sideOf } from '../src/scene/layers.ts';
 import { arrange } from '../src/scene/labels.ts';
 import { ratio, show, significant, times } from '../src/units.ts';
+import { verdict } from '../src/ui/parts.ts';
 import { power } from '../src/ui/results.ts';
 
 // How colours look to people who lack one kind of cone (Machado, Oliveira and Fernandes 2009), and how far apart two of
@@ -31,7 +32,7 @@ const apart = (a: string, b: string, eye: number[][]): number => {
 
 test('a failure cannot be taken for anything else, by any eyes', () => {
     for (const [name, eye] of Object.entries(EYES)) {
-        for (const { colour } of [...UTILISATION, ...CONFIDENCE, { colour: UNCHECKED }]) {
+        for (const { colour } of [...UTILISATION, ...CONFIDENCE, { colour: UNCHECKED }, { colour: PARTLY }]) {
             const d = apart(FAILED, colour, eye);
             assert.ok(d > 15, `${name}: ${colour} is only ${d.toFixed(1)} from failed`);
         }
@@ -65,12 +66,20 @@ test('members fall into the right class of utilisation', () => {
     doc.members[7]!.check!.outcome = 'NotChecked';
     delete doc.members[8]!.check;
     doc.members[9]!.check!.outcome = 'NotRequired';
-    const { classes, of } = COLOURINGS.utilisation.make(new Model(doc));
-    assert.deepEqual([...of.slice(0, 10)], [0, 0, 1, 3, 4, 5, 7, 6, 6, 7]);
+    Object.assign(doc.members[10]!.check!, { outcome: 'NotChecked', ratio: 0.4, butForAxialForce: true });
+    const model = new Model(doc);
+    const { classes, of } = COLOURINGS.utilisation.make(model);
+    assert.deepEqual([...of.slice(0, 11)], [0, 0, 1, 3, 4, 5, 8, 7, 7, 8, 6]);
     assert.equal(classes[5]!.colour, FAILED);
-    assert.ok(classes[6]!.striped);
-    assert.equal(classes.filter((c) => c.striped).length, 1);
+    // What was not fully checked is hatched, and nothing else is. The bands of the scale hold passed pieces only.
+    assert.deepEqual(classes.flatMap((c, i) => (c.striped ? [i] : [])), [6, 7]);
+    for (const eye of Object.values(EYES)) {
+        for (const { colour } of [...UTILISATION, { colour: UNCHECKED }]) assert.ok(apart(PARTLY, colour, eye) > 8, colour);
+    }
+    const passed = doc.members.filter(({ check }) => statusOf(check) === 'passed' && check!.ratio !== undefined).length;
+    assert.equal(classes.slice(0, UTILISATION.length).reduce((sum, c) => sum + c.count, 0), passed);
     assert.equal(classes.reduce((sum, c) => sum + c.count, 0), doc.members.length);
+    assert.equal(verdict({ status: 'partly', ratio: 0.4 }), '0.40, open');
 });
 
 test('every colouring puts every piece in one of its classes', () => {

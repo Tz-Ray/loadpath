@@ -35,6 +35,8 @@ export const UTILISATION = [
 ] as const;
 export const FAILED = '#b8123a';
 export const UNCHECKED = '#a3a39c';
+/** Passed all that was checked, but something was not. */
+export const PARTLY = '#ccbc92';
 const NEUTRAL = '#c4c6c4';
 
 /** Confidence of a joint: the share of the allowed gap that was not needed. */
@@ -71,15 +73,17 @@ function byUtilisation({ doc }: Model): Colouring {
     const classes = [
         ...UTILISATION.map(({ label, colour }) => ({ label, colour })),
         { label: 'Fails: above 1.00', colour: FAILED },
+        { label: 'Passes but for one check', colour: PARTLY, striped: true },
         { label: 'Not checked', colour: UNCHECKED, striped: true },
         { label: 'No check needed', colour: NEUTRAL },
     ];
     return colouring('Utilisation', 'pieces', classes, doc.members.map(({ check }) => {
         const status = statusOf(check);
         if (status === 'failed') return steps;
-        if (status === 'unchecked') return steps + 1;
+        if (status === 'partly') return steps + 1;
+        if (status === 'unchecked') return steps + 2;
         // A pass that gives no ratio cannot be put on the scale.
-        if (status === 'exempt' || check?.ratio === undefined) return steps + 2;
+        if (status === 'exempt' || check?.ratio === undefined) return steps + 3;
         return UTILISATION.findIndex((u) => check.ratio! <= u.upTo);
     }));
 }

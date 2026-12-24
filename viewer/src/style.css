@@ -153,6 +153,7 @@ section + p, section + .field, section + [hidden] + .field { margin-top: 16px; }
 .legend button:hover { background: var(--hover); }
 .legend [aria-pressed="true"] { background: var(--pressed); }
 .legend .none { color: var(--quiet); }
+.legend .counted { text-align: right; }
 .legend .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .legend .count { text-align: right; font-variant-numeric: tabular-nums; }
 .legend + p { margin-top: 8px; }
@@ -162,8 +163,8 @@ section + p, section + .field, section + [hidden] + .field { margin-top: 16px; }
 .row { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 6px 4px; }
 .row:hover { background: var(--hover); }
 .row[aria-current="true"] { background: var(--pressed); }
-/* The name gives way last: only when nothing is left of what stands beside it. */
-.row .name { flex: 1 1 auto; min-width: 0; }
+/* A short name is never broken: what stands beside it gives way. A long one leaves room for the value. */
+.row .name { flex: 1 0 auto; max-width: calc(100% - 116px); }
 .row > .quiet { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .value { flex: none; margin-left: auto; white-space: nowrap; }
 .value { font-variant-numeric: tabular-nums; }

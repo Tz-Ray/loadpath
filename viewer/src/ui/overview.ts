@@ -17,7 +17,7 @@ export function legend({ state }: Pick<Context, 'state'>, colouring: Colouring, 
         }, swatch(c.colour, c.striped ? 'striped' : 'solid'), h('span', { class: 'name' }, name(c.label)), bar, h('span', { class: 'count' }, c.count.toLocaleString('en')));
     });
     effect(() => rows.forEach((row, i) => row.setAttribute('aria-pressed', String(state.isolated() === i))));
-    return h('div', { class: 'legend', role: 'group', 'aria-label': colouring.title }, ...rows);
+    return h('div', { class: 'legend', role: 'group', 'aria-label': colouring.title }, h('p', { class: 'quiet counted' }, `Number of ${colouring.counted}`), ...rows);
 }
 
 const STATUS_ORDER: Status[] = ['failed', 'partly', 'passed', 'unchecked', 'exempt'];

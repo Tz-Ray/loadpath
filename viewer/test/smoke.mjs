@@ -186,6 +186,25 @@ const TESTS = {
         assert.equal(await page.evaluate(`document.querySelector('.choice.several button:nth-child(3)').getAttribute('aria-pressed')`), 'false');
     }),
 
+    'numbers say what they count, and short names stay in one line': () => using(calm, async (page) => {
+        assert.match(await text(page, '#panel .legend'), /Number of pieces/);
+        await press(page, '#tab-joints');
+        assert.match(await text(page, '#panel > :not([hidden]) .legend'), /Number of ends/);
+        const crowded = structuredClone(doc);
+        for (const m of crowded.members) [m.name, m.storey] = [m.name.slice(0, 2), 'A storey with a name that needs far more room than there is'];
+        await using(calm, async (other) => {
+            for (const tab of ['overview', 'forces']) {
+                await press(other, `#tab-${tab}`);
+                const lines = await other.evaluate(`[...document.querySelectorAll('#panel > :not([hidden]) .row .name')].map((e) => {
+                    const range = document.createRange();
+                    range.selectNodeContents(e);
+                    return new Set([...range.getClientRects()].map((r) => r.top)).size;
+                })`);
+                assert.ok(lines.length > 5 && lines.every((n) => n === 1), `${tab}: ${lines}`);
+            }
+        }, await write('crowded', JSON.stringify(crowded)));
+    }),
+
     'a check whose forces were left out says so': async () => {
         const left = structuredClone(doc);
         const at = left.members.findIndex((m) => m.check?.combination);
@@ -334,7 +353,7 @@ const TESTS = {
         real.decisions.unshift({ ...real.decisions.find((d) => d.joinedTo), source: gone, end: 'Start', confidence: 0.01, explanation: 'It is told here why.' });
         real.findings.push({ severity: 'Warning', code: 'inside-joint', subject: gone, message: 'It has no piece of its own.' });
         await using(calm, async (page) => {
-            for (const tab of ['overview', 'joints', 'findings']) {
+            for (const tab of ['overview', 'joints', 'forces', 'findings']) {
                 await press(page, `#tab-${tab}`);
                 const out = await page.evaluate(`[...document.querySelectorAll('#panel *')].filter((e) => {
                     const [r, all] = [e.getBoundingClientRect(), document.getElementById('panel').getBoundingClientRect()];

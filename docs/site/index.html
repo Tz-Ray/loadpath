@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Give it a building as a 3-D model file. It finds out how the steel frame holds together, analyses it, checks every member, and shows how it got there.">
+<title>loadpath: from a building file to a checked steel frame</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 15V3h12v12M2 14 14 3' fill='none' stroke='%232f5f9e' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+:root { --ink: #1d232b; --soft: #59636f; --line: #d5dade; --steel: #2f5f9e; --sheet: #f4f5f6; color-scheme: light; font: 17px/1.55 system-ui, sans-serif; color: var(--ink); background: #fff; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1200px; padding: 48px 28px 40px; }
+h1, h2, p, ul { margin: 0; }
+h1 { font-size: 46px; line-height: 1.05; letter-spacing: -0.035em; }
+h2 { font-size: 23px; line-height: 1.25; letter-spacing: -0.02em; }
+a { color: var(--steel); }
+a:focus-visible { outline: 3px solid var(--steel); outline-offset: 3px; }
+.lead { font-size: 21px; line-height: 1.45; max-width: 62ch; margin: 14px 0 38px; }
+article { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 34px; align-items: center; border-top: 1px solid var(--line); padding: 30px 0; }
+article.small { grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); }
+article p { margin-top: 10px; }
+img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); }
+.open { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
+.open a:first-child { background: var(--steel); color: #fff; padding: 9px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; }
+.open a:first-child:hover { background: #244c81; }
+ul { padding: 0 0 0 1.1em; max-width: 78ch; }
+li { margin-top: 6px; }
+section { border-top: 1px solid var(--line); padding: 30px 0; }
+footer { border-top: 1px solid var(--line); padding-top: 22px; color: var(--soft); font-size: 14px; }
+footer p { max-width: 90ch; margin-top: 6px; }
+@media (max-width: 800px) { body { padding-top: 28px; } article, article.small { grid-template-columns: minmax(0, 1fr); gap: 18px; } h1 { font-size: 38px; } .lead { font-size: 19px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>loadpath</h1>
+  <p class="lead">Give it a building as a 3-D model file. It works out which beam rests on which column, analyses the steel frame, checks every member, and shows how it got there.</p>
+</header>
+<main>
+  <article>
+    <a href="clinic.html"><img src="clinic.png" width="1440" height="900" alt="The steel frame of a clinic in 3-D, every member coloured by how much of its strength is used"></a>
+    <div>
+      <h2>A clinic of 933 members</h2>
+      <p>Others drew it in Revit, without loads, supports or a word on which joints are stiff. Loadpath joined all 1,862 member ends by itself, then found 77 members that fail under the loads it assumes.</p>
+      <p class="open"><a href="clinic.html">Open it in 3-D</a> <a href="clinic.xlsx">Excel report, 2 MB</a></p>
+      <p><small>The page is large and takes a moment to open.</small></p>
+    </div>
+  </article>
+  <article class="small">
+    <a href="portal.html"><img src="portal.jpg" width="1400" height="900" alt="A frame of two columns, a beam and a brace"></a>
+    <div>
+      <h2>A frame of four members</h2>
+      <p>Small enough to follow every number by hand. The report has live formulas, so changing a cell changes the result.</p>
+      <p class="open"><a href="portal.html">Open it in 3-D</a> <a href="portal.xlsx">Excel report</a></p>
+    </div>
+  </article>
+  <section>
+    <h2>What to look at in there</h2>
+    <ul>
+      <li><b>Joints:</b> click the end of a beam. It says what the end was joined to, by which rule, and what came second.</li>
+      <li><b>Forces</b> and <b>Deflection:</b> pick one of the load combinations and see the frame bend.</li>
+      <li><b>Findings:</b> everything that was assumed, left out or not checked. It is a long list, on purpose.</li>
+    </ul>
+  </section>
+</main>
+<footer>
+  <p><b>This is not engineering advice.</b> It is a study project, and nothing here replaces a licensed engineer. Loads and joints are assumptions, so this says nothing about the real clinic.</p>
+  <p><a href="https://github.com/Tz-Ray/loadpath">How it works, how it was checked, and the source</a>. The clinic is <i>Clinic_Structural.ifc</i> from BSI (2020) “Medical-Dental Test Files”, buildingSMART International, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, coloured with results of this program.</p>
+</footer>
+</body>
+</html>

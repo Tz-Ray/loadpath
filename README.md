@@ -1,5 +1,7 @@
 # loadpath
 
+**[Open two buildings in 3-D, in the browser](https://tz-ray.github.io/loadpath/)**
+
 A structural engineer gets a building as a 3-D model file. To find out whether its steel frame stands up, somebody first has to
 rebuild that frame by hand in another program: which beam rests on which column, what is stiff, what turns. Loadpath does that
 step by itself, then analyses the frame and checks every member, and shows how it got there.

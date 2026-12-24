@@ -186,6 +186,17 @@ const TESTS = {
         assert.equal(await page.evaluate(`document.querySelector('.choice.several button:nth-child(3)').getAttribute('aria-pressed')`), 'false');
     }),
 
+    'a check whose forces were left out says so': async () => {
+        const left = structuredClone(doc);
+        const at = left.members.findIndex((m) => m.check?.combination);
+        left.members[at].check.combination = '1.2D + 9W';
+        await using(calm, async (page) => {
+            await page.evaluate(`loadpath.state.selected.set(loadpath.model.owner[${at}].index)`);
+            await page.still();
+            assert.match(await text(page, '.detail'), /governed by 1\.2D \+ 9W, whose forces are not in this page/);
+        }, await write('left', JSON.stringify(left)));
+    },
+
     'the least sure joint comes first, and a click flies to it': () => using({}, async (page) => {
         await press(page, '#tab-joints');
         assert.match(await text(page, '[data-joint]'), /loose/);

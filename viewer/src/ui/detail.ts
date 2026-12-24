@@ -129,6 +129,7 @@ function diagrams(context: Context, p: Physical): HTMLElement {
         fill(body,
             other >= 0 && other !== state.result() && h('p', { class: 'quiet' }, 'The check is governed by ',
                 h('button', { type: 'button', class: 'link', click: () => state.result.set(other) }, model.resultName(other)), '.'),
+            other < 0 && governing && h('p', { class: 'quiet' }, `The check is governed by ${governing}, whose forces are not in this page. The diagrams below are for the result chosen above.`),
             ...(list.length ? list.map((c) => {
                 // A diagram of nothing would only take up room.
                 const zero = c.values.every((v) => v === 0);

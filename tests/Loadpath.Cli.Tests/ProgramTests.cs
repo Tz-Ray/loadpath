@@ -94,6 +94,29 @@ public sealed class ProgramTests : IDisposable
         Assert.Contains("unit", e.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A bolt hole in the beam changes nothing, an opening for a duct takes away its pass.</summary>
+    [Theory]
+    [InlineData(30, 30, "3 passed, 0 failed, 1 not fully checked; 0 not checked at all")]
+    [InlineData(150, 400, "2 passed, 0 failed, 2 not fully checked; 0 not checked at all")]
+    public void An_opening_in_the_file_reaches_the_verdict(int depth, int length, string verdict)
+    {
+        string file = Path.Combine(folder, "opening.ifc"), portal = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "portal.ifc"));
+        File.WriteAllText(file, portal.Replace("/* brace */", $"""
+            #200=IFCRELVOIDSELEMENT('0000000000000000000R11',$,$,$,#71,#201);
+            #201=IFCOPENINGELEMENT('0000000000000000000O01',$,$,$,$,#202,#203,$,$);
+            #202=IFCLOCALPLACEMENT(#70,#204);
+            #203=IFCPRODUCTDEFINITIONSHAPE($,$,(#206));
+            #204=IFCAXIS2PLACEMENT3D(#205,$,$);
+            #205=IFCCARTESIANPOINT((0.,-150.,3000.));
+            #206=IFCSHAPEREPRESENTATION(#12,'Body','SweptSolid',(#207));
+            #207=IFCEXTRUDEDAREASOLID(#208,$,#6,{length}.);
+            #208=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,300.,{depth}.);
+            """, StringComparison.Ordinal));
+        (int status, string output) = Run("check", file);
+        Assert.Contains($"Members checked: {verdict}", output, StringComparison.Ordinal);
+        Assert.Equal(1, status);
+    }
+
     /// <summary>What nobody foresaw is told apart from a building that failed and from input that was refused.</summary>
     [Fact]
     public void A_mistake_in_the_program_has_an_exit_status_of_its_own()

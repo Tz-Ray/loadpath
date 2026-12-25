@@ -88,8 +88,9 @@ frames that is just as good, and with 40 mm of error it is better in four of sev
 - Steel members only. Concrete and timber carry load but are not checked. Connections, base plates, foundations, fire, fatigue and
   earthquake detailing are not looked at.
 - Members are analysed and checked as straight bars with their whole section. Small losses are left out and noted: holes up to 40 mm
-  long, and copes and slanted ends that reach no farther in than the section is deep or wide, whichever is more. At every place three
-  quarters of the web's depth have to be left, and three quarters of the area, where flanges coped at a pinned end of a beam do not count.
+  long, copes that reach no farther in than the section is deep or wide, whichever is more, and slanted ends that need no more than
+  that from the tip to the whole section. At every place, other than in the slant itself, three quarters of the web's depth have to be
+  left, and three quarters of the area, where flanges coped at a pinned end of a beam do not count.
   A member that loses more, is tapered or bent, or has an opening whose shape cannot be read counts as "not fully checked", never as
   passed, and the reason is given.
 - Walls, slabs and footings are not read. Floors are found from the beams around them.

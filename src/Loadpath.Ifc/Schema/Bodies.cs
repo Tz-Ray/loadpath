@@ -380,7 +380,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
 
         Mesh Draw()
         {
-            if (member.Openwork is null && member.Cuts.All(cut => cut.IsEnd))
+            if (member.Openwork is null && member.Cuts.All(cut => cut.IsEnd) && Losses.Of(member, true, data.Spend).IsSmall)
             {
                 return Drawing(member);
             }

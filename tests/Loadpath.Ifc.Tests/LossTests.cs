@@ -100,9 +100,10 @@ public class LossTests
     }
 
     [Theory]
-    [InlineData("(0.,1.,1.)", true)] // a mitre
+    [InlineData("(0.,1.,1.)", true)] // a mitre, whose tip is 300 mm in front of the first whole section
     [InlineData("(0.,0.6,1.)", true)]
-    [InlineData("(0.,1.,0.4)", false)] // it takes 375 mm to cross half of the depth
+    [InlineData("(0.,1.,0.95)", false)] // 316 mm
+    [InlineData("(0.,1.,0.4)", false)] // 750 mm
     public void A_slanted_end_may_reach_as_far_as_the_beam_is_deep(string normal, bool small)
     {
         PhysicalMember beam = Beam($"#40=IFCHALFSPACESOLID(#41,.F.);#41=IFCPLANE(#42);#42=IFCAXIS2PLACEMENT3D(#43,#44,$);#43=IFCCARTESIANPOINT((0.,0.,5000.));#44=IFCDIRECTION({normal});");
@@ -110,6 +111,85 @@ public class LossTests
         Assert.Equal(small, beam.NotAsDrawn is null);
         Assert.False(beam.EndCoped);
     }
+
+    /// <summary>A slant that leaves a corner of the square end is as long as what is left of it.</summary>
+    [Fact]
+    public void A_slanted_end_stops_where_the_body_does()
+    {
+        PhysicalMember beam = Beam("#40=IFCHALFSPACESOLID(#41,.F.);#41=IFCPLANE(#42);#42=IFCAXIS2PLACEMENT3D(#43,#44,$);#43=IFCCARTESIANPOINT((0.,0.,5950.));#44=IFCDIRECTION((0.,1.,0.7));");
+        Assert.Equal(5.95, (beam.End - beam.Start).Length, 1e-9);
+        Assert.Null(beam.NotAsDrawn); // 50 + 214 mm, not 429 mm
+    }
+
+    /// <summary>A shared shape that is scaled is drawn again, which must not make its ends square.</summary>
+    [Theory]
+    [InlineData("(0.,1.,1.)", true)]
+    [InlineData("(0.,1.,0.4)", false)]
+    public void A_slanted_end_is_not_lost_by_scaling(string normal, bool small)
+    {
+        PhysicalMember beam = Ifc.One(Ifc.File(Ifc.Element($"""
+            #30=IFCMAPPEDITEM(#31,#32);
+            #31=IFCREPRESENTATIONMAP(#9,#33);
+            #32=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#5,0.5,$);
+            #33=IFCSHAPEREPRESENTATION(#12,'Body','Clipping',(#34));
+            #34=IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#35,#40);
+            #35=IFCEXTRUDEDAREASOLID(#36,$,#6,6000.);
+            #36={Ipe300};
+            #40=IFCHALFSPACESOLID(#41,.F.);
+            #41=IFCPLANE(#42);
+            #42=IFCAXIS2PLACEMENT3D(#43,#44,$);
+            #43=IFCCARTESIANPOINT((0.,0.,5000.));
+            #44=IFCDIRECTION({normal});
+            """))).Member;
+        Assert.Equal(2.5, (beam.End - beam.Start).Length, 1e-9);
+        Assert.Equal(small, beam.NotAsDrawn is null);
+    }
+
+    /// <summary>The edges of thin legs lie between lines of any grid, so the lines have to follow the cuts.</summary>
+    [Theory]
+    [InlineData(7, true)] // 700 of 2856 mm2
+    [InlineData(8.9, false)] // 890 mm2
+    public void Thin_legs_are_measured_exactly(double milled, bool small)
+    {
+        string cut = Box(40, -75 + milled / 2, milled, 2860, 3050);
+        Assert.Equal(small, Column("IFCLSHAPEPROFILEDEF(.AREA.,'L150x100x12',$,150.,100.,12.,$,$,$)", cut).NotAsDrawn is null);
+    }
+
+    /// <summary>Boxes of any size somewhere at the end of an angle and of a tube, against the area worked out by hand.</summary>
+    [Fact]
+    public void The_lost_area_of_any_box_is_right()
+    {
+        var random = new Random(7);
+        int over = 0;
+        for (int i = 0; i < 120; i++)
+        {
+            double x = random.Next(-60, 60), y = random.Next(-80, 80), width = random.Next(3, 110), depth = random.Next(3, 160);
+            string cut = Box(40, y, depth, 2900, 3050, width, x);
+            double angle = (Overlap(-50, -38, -75, 75) + Overlap(-38, 50, -75, -63)) / 2856;
+            double tube = (Overlap(-50, 50, -75, 75) - Overlap(-44, 44, -69, 69)) / (100 * 150 - 88 * 138);
+            Same(angle, Column("IFCLSHAPEPROFILEDEF(.AREA.,'L',$,150.,100.,12.,$,$,$)", cut));
+            Same(tube, Column("IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,'T',$,100.,150.,6.,$,$)", cut));
+
+            double Overlap(double left, double right, double low, double high) =>
+                Math.Max(0, Math.Min(right, x + width / 2) - Math.Max(left, x - width / 2))
+                * Math.Max(0, Math.Min(high, y + depth / 2) - Math.Max(low, y - depth / 2));
+        }
+
+        Assert.InRange(over, 30, 150);
+
+        void Same(double lost, PhysicalMember member)
+        {
+            // Where everything is gone the member ends earlier.
+            if (Math.Abs(lost - 0.25) > 1e-3 && lost < 0.999)
+            {
+                Assert.True(member.NotAsDrawn is null == lost < 0.25, $"{lost:0.000} of the area is gone: {member.NotAsDrawn}");
+                over += lost > 0.25 ? 1 : 0;
+            }
+        }
+    }
+
+    private static PhysicalMember Column(string profile, string cut) =>
+        Ifc.One(Ifc.File(Ifc.Element($"#30=IFCBOOLEANRESULT(.DIFFERENCE.,#31,#40);#31=IFCEXTRUDEDAREASOLID(#32,$,#6,3000.);#32={profile};{cut}"))).Member;
 
     [Fact]
     public void Cuts_beside_the_member_take_nothing()

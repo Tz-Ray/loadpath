@@ -6,7 +6,7 @@ namespace Loadpath.Ifc;
 /// <param name="Web">Largest share of the web's depth that is missing at one place; 0 for a section without a web.</param>
 /// <param name="Area">Largest share of the area that is missing at one place. Copes of a web's flanges do not count.</param>
 /// <param name="Hole">Length of the longest hole, along the member.</param>
-/// <param name="End">How far a cope or a slanted end reaches into the member.</param>
+/// <param name="End">How far a cope reaches into the member, or how far a slanted end is from its tip to the whole section.</param>
 /// <param name="Depth">The larger of depth and width of the section.</param>
 /// <param name="StartCoped">Whether a cope takes more than a quarter of the area at the start.</param>
 /// <param name="EndCoped">The same at the end.</param>
@@ -17,7 +17,7 @@ internal readonly record struct Loss(double Web, double Area, double Hole, doubl
     /// The README states these limits.
     /// </summary>
     public bool IsSmall => Hole <= Losses.LongestHole + Losses.Slack && End <= Depth + Losses.Slack
-        && Web <= Losses.LargestShare && Area <= Losses.LargestShare;
+        && Web <= Losses.LargestShare + Losses.Rounding && Area <= Losses.LargestShare + Losses.Rounding;
 
     public override string ToString()
     {
@@ -47,6 +47,7 @@ internal readonly record struct Loss(double Web, double Area, double Hole, doubl
 }
 
 /// <summary>Measures how much of the section is left where a member was cut without becoming shorter.</summary>
+/// <remarks>The section is divided into small pieces, and each cut says what it takes from the line through each of them.</remarks>
 internal static class Losses
 {
     public const double LongestHole = 0.040;
@@ -55,7 +56,11 @@ internal static class Losses
     /// <summary>Cuts seldom end exactly where the member does.</summary>
     public const double Slack = 1e-4;
 
-    private const int WebPoints = 100;
+    /// <summary>Shares are sums of many small ones.</summary>
+    public const double Rounding = 1e-6;
+
+    /// <summary>More edges than this in the cuts are not all met exactly.</summary>
+    private const int MostBorders = 40;
 
     /// <param name="flangesCount">Whether flanges that are cut off at an end count as lost area.</param>
     public static Loss Of(Straight member, bool flangesCount, Action<long> spend)
@@ -65,59 +70,71 @@ internal static class Losses
             return default;
         }
 
-        List<(P2 At, double Weight)> area = Cells(outline, spend);
-        List<(P2 At, double Weight)> web = Web(member.Shape);
-        spend((area.Count + web.Count) * member.Cuts.Sum(c => (long)c.Cut.Cost));
         Vec3 axis = (member.End - member.Start).Normalized();
         Vec3 side = member.Up.Cross(axis).Normalized();
         Vec3 up = axis.Cross(side);
-        bool copes = web.Count > 0 && !flangesCount;
-        List<Gap> gaps = [.. area.SelectMany(cell => Gaps(cell.At, cell.Weight))];
-        List<Gap> inWeb = [.. web.SelectMany(point => Gaps(point.At, point.Weight))];
-        double reach = area.Select(cell => Range(Place(cell.At))).Max(range => Math.Max(range.From, member.Length - range.To));
-        List<Gap> all = [.. gaps, .. inWeb];
-        return new Loss(
-            Most(inWeb), Most(gaps.Where(gap => gap.IsHole || !copes)),
-            all.Where(gap => gap.IsHole).Select(gap => gap.To - gap.From).DefaultIfEmpty(0).Max(),
-            all.Where(gap => !gap.IsHole).Select(gap => gap.To - gap.From).Append(reach > Slack ? reach : 0).Max(),
-            Math.Max(outline.Size.X, outline.Size.Y),
-            Most(gaps.Where(gap => gap.AtStart)) > LargestShare, Most(gaps.Where(gap => gap.AtEnd)) > LargestShare);
+        List<P2> corners = [.. member.Cuts.SelectMany(c => c.Cut.Corners).Select(p => p - member.Start)
+            .Select(p => new P2(p.Dot(side), p.Dot(up)) + outline.Centroid)];
+        double[] acrossBorders = Borders(corners.Select(p => p.X)), heightBorders = Borders(corners.Select(p => p.Y));
+        List<(P2 At, double Weight)> cells = Cells(outline, acrossBorders, heightBorders, spend);
+        List<(P2 At, double Weight)> points = Web(member.Shape, heightBorders);
+        spend((cells.Count + points.Count) * member.Cuts.Sum(c => (long)c.Cut.Cost));
 
-        Vec3 Place(P2 at) => member.Start + (at.X - outline.Centroid.X) * side + (at.Y - outline.Centroid.Y) * up;
+        Lines area = Along(cells);
+        Lines web = Along(points);
+        bool copes = points.Count > 0 && !flangesCount;
+        List<Gap> all = [.. area.Gaps, .. web.Gaps];
+        return new Loss(
+            Most(web.Gaps), Most(area.Gaps.Where(gap => gap.IsHole || !copes)),
+            all.Where(gap => gap.IsHole).Select(gap => gap.To - gap.From).DefaultIfEmpty(0).Max(),
+            all.Where(gap => !gap.IsHole).Select(gap => gap.To - gap.From).Append(area.Slant > Slack ? area.Slant : 0).Max(),
+            Math.Max(outline.Size.X, outline.Size.Y),
+            Most(area.Gaps.Where(gap => gap.AtStart)) > LargestShare, Most(area.Gaps.Where(gap => gap.AtEnd)) > LargestShare);
+
+        Lines Along(List<(P2 At, double Weight)> places)
+        {
+            List<Gap> gaps = [];
+            List<(double From, double To)> ranges = [];
+            foreach ((P2 at, double weight) in places)
+            {
+                Vec3 start = member.Start + (at.X - outline.Centroid.X) * side + (at.Y - outline.Centroid.Y) * up;
+                (double From, double To) range = Range(start);
+                ranges.Add(range);
+                gaps.AddRange(Gaps(member.Cuts.SelectMany(c => c.Cut.Along(start, axis)), range, weight));
+            }
+
+            double slant = ranges.Count == 0 ? 0
+                : Math.Max(ranges.Max(r => r.From) - ranges.Min(r => r.From), ranges.Max(r => r.To) - ranges.Min(r => r.To));
+            return new Lines(gaps, slant);
+        }
 
         // Where a line along the member begins and ends, which differs over the section if an end is cut at a slant.
-        (double From, double To) Range(Vec3 start) => member.Cuts.Where(c => c.IsEnd)
-            .Aggregate((From: 0.0, To: member.Length), (kept, c) => Cuts.Left(c.Cut, start, axis, kept));
+        (double From, double To) Range(Vec3 start) => !member.Cuts.Any(c => c.IsEnd) ? (0, member.Length)
+            : member.Cuts.Where(c => c.IsEnd).Aggregate(
+                (From: double.NegativeInfinity, To: double.PositiveInfinity), (kept, c) => Cuts.Left(c.Cut, start, axis, kept));
+    }
 
-        IEnumerable<Gap> Gaps(P2 at, double weight)
+    /// <summary>Joins what several cuts take from one line, and leaves out what is too short to be more than a rounding error.</summary>
+    private static IEnumerable<Gap> Gaps(
+        IEnumerable<(double From, double To)> taken, (double From, double To) range, double weight)
+    {
+        List<(double From, double To)> gaps = [];
+        foreach ((double from, double to) in taken
+            .Select(part => (From: Math.Max(part.From, range.From), To: Math.Min(part.To, range.To)))
+            .Where(part => part.To - part.From > Slack / 100).Order())
         {
-            Vec3 start = Place(at);
-            (double from, double to) = Range(start);
-            Gap? open = null;
-            foreach ((double a, double b) in member.Cuts.SelectMany(c => c.Cut.Along(start, axis))
-                .Select(part => (Math.Max(part.From, from), Math.Min(part.To, to))).Where(part => part.Item2 - part.Item1 > Slack / 100).Order())
+            if (gaps.Count > 0 && from <= gaps[^1].To + Slack)
             {
-                if (open is Gap last && a <= last.To + Slack)
-                {
-                    open = last with { To = Math.Max(last.To, b) };
-                    continue;
-                }
-
-                if (open is Gap done)
-                {
-                    yield return Judged(done);
-                }
-
-                open = new Gap(a, b, weight, false, false);
+                gaps[^1] = (gaps[^1].From, Math.Max(gaps[^1].To, to));
             }
-
-            if (open is Gap final)
+            else
             {
-                yield return Judged(final);
+                gaps.Add((from, to));
             }
-
-            Gap Judged(Gap gap) => gap with { AtStart = gap.From <= from + Slack, AtEnd = gap.To >= to - Slack };
         }
+
+        return gaps.Where(gap => gap.To - gap.From > Slack)
+            .Select(gap => new Gap(gap.From, gap.To, weight, gap.From <= range.From + Slack, gap.To >= range.To - Slack));
     }
 
     /// <summary>The largest sum of weights that are missing at one place.</summary>
@@ -125,7 +142,9 @@ internal static class Losses
     {
         double most = 0;
         double now = 0;
-        foreach ((double _, double change) in gaps.SelectMany(gap => new[] { (gap.From, gap.Weight), (gap.To, -gap.Weight) }).Order())
+        // Gaps that only touch are never missing at the same place.
+        foreach ((double _, double change) in gaps
+            .SelectMany(gap => new[] { (gap.From + Slack / 4, gap.Weight), (gap.To - Slack / 4, -gap.Weight) }).Order())
         {
             now += change;
             most = Math.Max(most, now);
@@ -134,34 +153,52 @@ internal static class Losses
         return most > 1e-9 ? most : 0;
     }
 
-    /// <summary>Small pieces of the section, with their shares of the area.</summary>
-    private static List<(P2 At, double Weight)> Cells(Outline outline, Action<long> spend)
+    /// <summary>Lines of the section on which something ends. Pieces between them are missing as a whole or not at all.</summary>
+    private static double[] Borders(IEnumerable<double> values)
     {
-        const int Rows = 20, Columns = 40;
+        List<double> borders = [];
+        foreach (double value in values.Order())
+        {
+            if (borders.Count == 0 || value - borders[^1] > Slack)
+            {
+                borders.Add(value);
+            }
+        }
+
+        return borders.Count > MostBorders ? [] : [.. borders];
+    }
+
+    /// <summary>Small pieces of the section, with their shares of the area.</summary>
+    private static List<(P2 At, double Weight)> Cells(
+        Outline outline, double[] acrossBorders, double[] heightBorders, Action<long> spend)
+    {
+        const int Rows = 20, Steps = 100, Curved = 20;
+        int columns = acrossBorders.Length > 0 ? 20 : 40;
         List<double> heights = [];
         foreach (double y in outline.Holes.Prepend(outline.Outer).SelectMany(loop => loop).Select(p => p.Y).Order())
         {
-            // The corners of thin flanges have to be met, but not every step of a fillet.
-            if (heights.Count == 0 || y - heights[^1] > outline.Size.Y / 400)
+            // The corners of thin flanges have to be met, but not every point of a curve.
+            if (heights.Count == 0 || y - heights[^1] > outline.Size.Y / Steps)
             {
                 heights.Add(y);
             }
         }
 
-        spend((heights.Count + Rows) * (outline.Outer.Count + outline.Holes.Sum(hole => (long)hole.Count)));
+        // Thin flanges, webs and legs hold much of the area. A curve is made of thin strips already.
+        int least = heights.Count > Curved ? 1 : 10;
+        int edges = outline.Outer.Count + outline.Holes.Sum(hole => hole.Count);
         List<(P2 At, double Area)> cells = [];
         foreach ((double low, double high) in heights.Zip(heights.Skip(1)))
         {
-            int rows = (int)Math.Ceiling((high - low) / outline.Size.Y * Rows);
-            for (int row = 0; row < rows; row++)
+            double pitch = Math.Min(outline.Size.Y / Rows, (high - low) / least);
+            foreach ((double y, double height) in Parts(low, high, heightBorders, pitch))
             {
-                double y = low + (row + 0.5) * (high - low) / rows;
-                foreach (double[] part in Crossings(outline, y).Chunk(2).Where(pair => pair.Length == 2))
+                spend(edges);
+                foreach (double[] pair in Crossings(outline, y).Chunk(2).Where(pair => pair.Length == 2))
                 {
-                    double width = part[1] - part[0];
-                    int columns = Math.Max(2, (int)Math.Ceiling(width / outline.Size.X * Columns));
-                    cells.AddRange(Enumerable.Range(0, columns).Select(i =>
-                        (new P2(part[0] + (i + 0.5) * width / columns, y), width / columns * (high - low) / rows)));
+                    double width = Math.Min(outline.Size.X / columns, (pair[1] - pair[0]) / 10);
+                    cells.AddRange(Parts(pair[0], pair[1], acrossBorders, width)
+                        .Select(part => (new P2(part.Middle, y), part.Size * height)));
                 }
             }
         }
@@ -170,13 +207,29 @@ internal static class Losses
         return [.. cells.Select(cell => (cell.At, cell.Area / area))];
     }
 
+    /// <summary>Divides a stretch at some borders, and what lies between them into equal parts.</summary>
+    private static IEnumerable<(double Middle, double Size)> Parts(double low, double high, double[] borders, double largest)
+    {
+        double from = low;
+        foreach (double to in borders.Where(border => border > low + Slack / 10 && border < high - Slack / 10).Append(high))
+        {
+            int count = Math.Max(1, (int)Math.Ceiling((to - from) / largest - 1e-9));
+            for (int i = 0; i < count; i++)
+            {
+                yield return (from + (i + 0.5) * (to - from) / count, (to - from) / count);
+            }
+
+            from = to;
+        }
+    }
+
     private static IEnumerable<double> Crossings(Outline outline, double y) => outline.Holes.Prepend(outline.Outer)
         .SelectMany(loop => loop.Zip([.. loop.Skip(1), loop[0]]))
         .Where(edge => edge.First.Y > y != edge.Second.Y > y)
         .Select(edge => edge.First.X + (y - edge.First.Y) / (edge.Second.Y - edge.First.Y) * (edge.Second.X - edge.First.X)).Order();
 
     /// <summary>Points over the depth of the web, for shapes that have one.</summary>
-    private static List<(P2 At, double Weight)> Web(SectionShape shape)
+    private static List<(P2 At, double Weight)> Web(SectionShape shape, double[] borders)
     {
         (double depth, double x) = shape switch
         {
@@ -186,8 +239,12 @@ internal static class Losses
             _ => (0.0, 0.0),
         };
         return depth == 0 ? []
-            : [.. Enumerable.Range(0, WebPoints).Select(i => (new P2(x, ((i + 0.5) / WebPoints - 0.5) * depth), 1.0 / WebPoints))];
+            : [.. Parts(-depth / 2, depth / 2, borders, depth / 100).Select(part => (new P2(x, part.Middle), part.Size / depth))];
     }
+
+    /// <summary>What was found along lines through the section.</summary>
+    /// <param name="Slant">How much farther one line reaches than another at the same end.</param>
+    private sealed record Lines(List<Gap> Gaps, double Slant);
 
     /// <summary>A stretch of a line along the member where there is no material.</summary>
     private readonly record struct Gap(double From, double To, double Weight, bool AtStart, bool AtEnd)

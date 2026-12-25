@@ -15,6 +15,10 @@ internal sealed record Cut(Vec3 Point, Vec3? Inwards, Affine? ToOutline, IReadOn
     /// <summary>How much work it is to test one line.</summary>
     public int Cost => Boundary.Count + 1;
 
+    /// <summary>Points on the edges of what is taken away.</summary>
+    public IEnumerable<Vec3> Corners => ToOutline?.Inverse() is not Affine space ? []
+        : Boundary.Select(p => space.Point(p)).SelectMany(p => HasEnds ? new[] { p, p + space.Z } : [p]);
+
     /// <summary>The same cut without its outline, or null if it is a body with ends.</summary>
     public Cut? Unbounded => Inwards is null ? null : this with { ToOutline = null, Boundary = [] };
 
@@ -152,6 +156,12 @@ internal static class Cuts
             count = shortens
                 ? count with { Shortening = count.Shortening + 1 }
                 : count with { Notches = count.Notches + 1 };
+            if (shortens && !effective.Exists(c => c.IsEnd))
+            {
+                // A slanted cut may leave a corner of the end that was there before.
+                effective.InsertRange(0, [(Cut.Behind(member.Start, -axis), true), (Cut.Behind(member.End, axis), true)]);
+            }
+
             effective.Add((cut, shortens));
             kept = (from, to);
         }

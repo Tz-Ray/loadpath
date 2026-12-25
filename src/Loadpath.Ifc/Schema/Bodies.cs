@@ -18,6 +18,9 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
     /// </summary>
     private const double Straightness = 1e-3;
 
+    /// <summary>How far the axes of two pieces of one member may lie apart, in metres.</summary>
+    private const double InLine = 5e-3;
+
     /// <summary>The member described by all items of a shape representation.</summary>
     public Body OfRepresentation(StepRecord representation) => data.Once("representation", representation, ReadItems);
 
@@ -58,7 +61,8 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
     private Body Together(List<Body> bodies)
     {
         Body largest = bodies.MaxBy(body => body.Volume)!;
-        if (largest.Volume > 0.9 * bodies.Sum(body => body.Volume))
+        if (largest.Volume > 0.9 * bodies.Sum(body => body.Volume)
+            && !bodies.Exists(body => Continues(largest.Member, body.Member)))
         {
             data.Remarks.Note(
                 "small-parts-ignored",
@@ -68,8 +72,16 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
 
         data.Remarks.Warn(
             "several-solids",
-            $"the body consists of {bodies.Count} parts of similar size, which were treated as one");
+            $"the body consists of {bodies.Count} parts, which were treated as one");
         return Fit(Mesh.Together([.. bodies.Select(body => body.Mesh())]), "section-from-mesh", "the parts were joined");
+    }
+
+    /// <summary>Whether a part goes on where the main one stops: it lies in line with it and has as much section.</summary>
+    private static bool Continues(Straight main, Straight part)
+    {
+        Vec3 axis = (main.End - main.Start).Normalized();
+        return !ReferenceEquals(main, part) && Math.Abs(part.Area - main.Area) < 0.01 * main.Area
+            && Math.Max((part.Start - main.Start).Cross(axis).Length, (part.End - main.Start).Cross(axis).Length) < InLine;
     }
 
     private Body ReadItem(StepRecord item)

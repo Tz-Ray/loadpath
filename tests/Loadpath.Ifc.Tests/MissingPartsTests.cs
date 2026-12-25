@@ -131,4 +131,47 @@ public class MissingPartsTests
             $"({match.Groups[1].Value},{match.Groups[2].Value}{Ifc.Number(double.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture) - (300 - last) / 2)},6000.0)");
         return Read(body + Stated(Ipe300)).Member;
     }
+
+    /// <summary>Two pieces of one beam, as solids or as faces.</summary>
+    [Theory]
+    [InlineData(3000, true)]
+    [InlineData(3002, false)]
+    [InlineData(3600, false)]
+    public void A_gap_between_two_pieces_is_found(double from, bool small)
+    {
+        string solids = $"""
+            #30=IFCEXTRUDEDAREASOLID(#32,$,#6,3000.);
+            #31=IFCEXTRUDEDAREASOLID(#32,#33,#6,{Ifc.Number(6000 - from)});
+            #32={Ipe300};
+            #33=IFCAXIS2PLACEMENT3D(#34,$,$);
+            #34=IFCCARTESIANPOINT((0.,0.,{Ifc.Number(from)}));
+            """;
+        string faces = Blocks.Body(30, Blocks.Ipe300(3000)) + Blocks.Body(5000, [.. Blocks.Ipe300().Select(b => b with { From = from })]);
+        foreach ((string body, string second) in new[] { (solids, "#31"), (faces, "#5000") })
+        {
+            string file = Ifc.File(Ifc.Element(body).Replace("(#30));", $"(#30,{second}));", StringComparison.Ordinal));
+            (PhysicalMember member, IReadOnlyList<Finding> findings) = Ifc.One(file);
+            Assert.Contains(findings, f => f.Code == "several-solids");
+            Assert.IsType<IShape>(member.Shape);
+            Assert.Equal(6, (member.End - member.Start).Length, 1e-9);
+            Assert.Equal(small, member.NotAsDrawn is null);
+        }
+    }
+
+    /// <summary>A short piece of the same section is part of the member, while a plate beside it is not.</summary>
+    [Fact]
+    public void A_short_piece_in_line_belongs_to_the_member()
+    {
+        string With(string second) => Ifc.File(Ifc.Element($"""
+            #30=IFCEXTRUDEDAREASOLID(#32,$,#6,5000.);
+            #31=IFCEXTRUDEDAREASOLID({second},#33,#6,300.);
+            #32={Ipe300};
+            #33=IFCAXIS2PLACEMENT3D(#34,$,$);
+            #34=IFCCARTESIANPOINT((0.,0.,5700.));
+            #35=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,50.,50.);
+            """).Replace("(#30));", "(#30,#31));", StringComparison.Ordinal));
+        PhysicalMember pieces = Ifc.One(With("#32")).Member, plate = Ifc.One(With("#35")).Member;
+        Assert.Equal((6, 5), (Math.Round((pieces.End - pieces.Start).Length, 9), Math.Round((plate.End - plate.Start).Length, 9)));
+        Assert.Equal((false, true), (pieces.NotAsDrawn is null, plate.NotAsDrawn is null));
+    }
 }

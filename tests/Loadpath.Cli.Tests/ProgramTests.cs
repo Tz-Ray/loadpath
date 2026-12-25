@@ -135,6 +135,17 @@ public sealed class ProgramTests : IDisposable
     public void Only_a_body_with_all_its_parts_passes(double y, double depth, double from, double to, bool passes) =>
         Verdict(Table(Blocks.Body(200, Blocks.Ipe300(), new Block(y, depth, from, to))), passes);
 
+    /// <summary>The same table, with one beam made of two solids.</summary>
+    [Theory]
+    [InlineData(3000, true)]
+    [InlineData(3300, false)]
+    public void Two_pieces_pass_only_if_they_meet(int second, bool passes) => Verdict(Table($"""
+        #200=IFCEXTRUDEDAREASOLID(#32,$,#9,3000.);
+        #201=IFCEXTRUDEDAREASOLID(#32,#202,#9,{6000 - second}.);
+        #202=IFCAXIS2PLACEMENT3D(#203,$,$);
+        #203=IFCCARTESIANPOINT((0.,0.,{second}.));
+        """, "#200,#201"), passes);
+
     private void Verdict(string building, bool passes)
     {
         string file = Path.Combine(folder, "table.ifc"), project = Path.Combine(folder, "table.json");
@@ -145,8 +156,8 @@ public sealed class ProgramTests : IDisposable
         Assert.Equal(passes ? 0 : 1, status);
     }
 
-    /// <summary>A table of 6 x 6 x 4 m. The body of the first beam is record #200, 6 m long and in millimetres.</summary>
-    private static string Table(string body)
+    /// <summary>A table of 6 x 6 x 4 m. The body of the first beam is 6 m long and in millimetres.</summary>
+    private static string Table(string body, string items = "#200")
     {
         var members = new StringBuilder();
         int next = 50;
@@ -155,7 +166,7 @@ public sealed class ProgramTests : IDisposable
             Add("COLUMN", (x, y, 0), "0.,0.,1.", "1.,0.,0.", "#21");
         }
 
-        Add("BEAM", (0, 0, 4000), "1.,0.,0.", "0.,1.,0.", "#200");
+        Add("BEAM", (0, 0, 4000), "1.,0.,0.", "0.,1.,0.", items);
         Add("BEAM", (0, 6000, 4000), "1.,0.,0.", "0.,1.,0.", "#22");
         Add("BEAM", (0, 0, 4000), "0.,1.,0.", "-1.,0.,0.", "#22");
         Add("BEAM", (6000, 0, 4000), "0.,1.,0.", "-1.,0.,0.", "#22");

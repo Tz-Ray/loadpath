@@ -147,6 +147,47 @@ public class FloorTests
         Assert.Empty(beside.Shares);
     }
 
+    /// <summary>A stair tower or a platform that stands free inside a bay, with a smaller one inside it.</summary>
+    [Fact]
+    public void A_bay_inside_another_is_loaded_once()
+    {
+        Vec3[] p = [.. Rectangle(12, 10), .. Ring(4, 7, 3), .. Ring(5, 6, 3.2), .. Ring(8, 9, 4)];
+        AnalysisModel frame = Frame(p, [.. Enumerable.Range(0, 4).SelectMany(Sides)]);
+        IReadOnlyList<Level> levels = Find(frame);
+        Assert.Equal(4, levels.Count);
+        Assert.Equal([1, 1, 8, 111], levels.SelectMany(l => l.Bays).Select(b => b.Area).Order(), (a, b) => Math.Abs(a - b) < 1e-9); // the last lies too high to be part of the floor
+        foreach (Bay bay in levels.SelectMany(l => l.Bays))
+        {
+            Assert.Equal(bay.Area, Carried([bay]), 1e-9);
+        }
+        // The floor of the outer bay spans 10 m, except in the 3 m where the inner beams stop it: 4 m on one side of them and 3 m on the other.
+        Bay around = levels.SelectMany(l => l.Bays).MaxBy(b => b.Area)!;
+        Assert.Equal([51, 0, 49.5, 0, 6, 0, 4.5, 0], frame.Members.Take(8).Select(m => Carried([around], m.Id)), (x, y) => Math.Abs(x - y) < 1e-9);
+    }
+
+    [Fact]
+    public void An_opening_empties_only_the_bay_in_which_it_lies()
+    {
+        Vec3[] p = [.. Ring(0, 12, 3), .. Ring(4, 7, 3)];
+        AnalysisModel frame = Frame(p, [.. Enumerable.Range(0, 2).SelectMany(Sides)]);
+        Assert.Equal(135, Carried(Find(frame, Span.Auto, new Vec3(5, 5, 3)).SelectMany(l => l.Bays)), 1e-9);
+        Assert.Equal(9, Carried(Find(frame, Span.Auto, new Vec3(1, 1, 3)).SelectMany(l => l.Bays)), 1e-9);
+    }
+
+    /// <summary>Unjoined rings that only touch, or that cut across each other, are not one inside the other.</summary>
+    [Fact]
+    public void Bays_beside_each_other_keep_their_floor()
+    {
+        AnalysisModel beside = Frame([.. Ring(0, 5, 3), .. Ring(5, 7, 3)], [.. Enumerable.Range(0, 2).SelectMany(Sides)]);
+        Assert.Equal(29, Carried(Find(beside).SelectMany(l => l.Bays)), 1e-9);
+        AnalysisModel across = Frame([.. Ring(0, 5, 3), .. Ring(4, 7, 3)], [.. Enumerable.Range(0, 2).SelectMany(Sides)]);
+        Assert.Equal(34, Carried(Find(across).SelectMany(l => l.Bays)), 1e-9);
+    }
+
+    private static Vec3[] Ring(double from, double to, double z) => [new(from, from, z), new(to, from, z), new(to, to, z), new(from, to, z)];
+
+    private static IEnumerable<(int, int)> Sides(int ring) => Enumerable.Range(0, 4).Select(i => (4 * ring + i, 4 * ring + (i + 1) % 4));
+
     [Fact]
     public void Sloping_beams_carry_the_plan_area()
     {

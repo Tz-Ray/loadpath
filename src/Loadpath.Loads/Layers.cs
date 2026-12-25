@@ -12,7 +12,7 @@ internal sealed class Layers
     private const double Flat = 0.05;
 
     /// <summary>What lies this much above something else is on another level.</summary>
-    private const double Storey = 0.5;
+    internal const double Storey = 0.5;
 
     private const double Beside = 0.1;
 

@@ -119,11 +119,12 @@ internal sealed class FloorFindings(AnalysisModel frame, IReadOnlyList<Level> le
         (Level Level, double Floor, double Roof)[] loaded = [.. levels
             .Select(l => (l, l.Bays.Where(b => !b.IsRoof && !b.IsOpening).Sum(b => b.Area), l.Bays.Where(b => b.IsRoof && !b.IsOpening).Sum(b => b.Area)))
             .Where(l => l.Item2 + l.Item3 > 0)];
-        if (loaded.Length > 0)
+        double empty = levels.SelectMany(l => l.Bays).Where(b => b.IsOpening).Sum(b => b.Area);
+        if (loaded.Length > 0 || empty > 0)
         {
-            double empty = levels.SelectMany(l => l.Bays).Where(b => b.IsOpening).Sum(b => b.Area);
+            string where = loaded.Length > 0 ? $": {List(loaded.OrderByDescending(l => l.Floor + l.Roof).Select(Describe), "; ")}" : "";
             yield return new(Severity.Note, "floors", "", FormattableString.Invariant(
-                $"Loads act on {loaded.Sum(l => l.Floor):0.#} m² of floor and {loaded.Sum(l => l.Roof):0.#} m² of roof: {List(loaded.OrderByDescending(l => l.Floor + l.Roof).Select(Describe), "; ")}.{(empty > 0 ? FormattableString.Invariant($" {empty:0.#} m² are left empty as openings.") : "")} Compare that with the drawings."));
+                $"Loads act on {loaded.Sum(l => l.Floor):0.#} m² of floor and {loaded.Sum(l => l.Roof):0.#} m² of roof{where}.{(empty > 0 ? FormattableString.Invariant($" {empty:0.#} m² are left empty as openings.") : "")} Compare that with the drawings."));
         }
 
         string Describe((Level Level, double Floor, double Roof) l) =>

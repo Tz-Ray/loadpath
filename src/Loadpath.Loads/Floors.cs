@@ -10,10 +10,11 @@ public sealed record Share(string Member, double From, double To, double WidthFr
 
 /// <summary>An area enclosed by beams.</summary>
 /// <param name="Corners">In plan, anticlockwise.</param>
-/// <param name="Area">In plan, square metres.</param>
+/// <param name="Area">In plan, square metres, without other bays that lie inside it.</param>
 /// <param name="Span">How its load was spread; never Auto.</param>
 /// <param name="IsRoof">Whether nothing lies above it.</param>
 /// <param name="IsOpening">Whether it was left empty on request.</param>
+/// <param name="Shares">Also of the beams around bays that lie inside it, for its floor ends there.</param>
 public sealed record Bay(IReadOnlyList<Point> Corners, double Area, Span Span, bool IsRoof, bool IsOpening, IReadOnlyList<Share> Shares)
 {
     /// <summary>Of the corners.</summary>
@@ -47,6 +48,7 @@ public static class Floors
     /// <param name="storey">Name of the storey a member belongs to, or null.</param>
     /// <param name="openings">
     /// Points in bays without a floor, such as stairs and shafts, or beside beams that carry none. Z picks the level, within a metre.
+    /// Where one bay lies inside another, the inner one is meant.
     /// </param>
     /// <returns>Lowest first. Levels without a bay are included, and sloping beams that lead from one level to another are left out.</returns>
     public static IReadOnlyList<Level> Find(
@@ -57,12 +59,16 @@ public static class Floors
         Member[] beams = [.. frame.Members.Where(m => isBeam(m) && PlanLength(m) > 0.1 * (at[m.End] - at[m.Start]).Length)];
         Draft[] found = [.. Layers.Of(frame, beams, at).Select(group => new Draft(group, at)).OrderBy(d => d.Elevation)];
 
+        // Beams that stand free inside a bay close bays of their own there, whose floor is not that of the bay around them.
+        (Draft Level, Face Face)[] faces = [.. found.SelectMany(d => d.Faces.Select(f => (d, f)))];
+        ILookup<Face?, (Draft Level, Face Face)> inside = faces.ToLookup(i => faces.Select(o => o.Face).Where(o => Surrounds(o, i.Face)).MinBy(o => o.Area));
+
         Idle[][] idle = [.. found.Select(d => d.Idle().Select(i => new Idle(
             d.Beams[i.Rod].Id, (i.To - i.From) * Length(d.Beams[i.Rod]), d.Rods[i.Rod].Along(i.From), d.Rods[i.Rod].Along(i.To),
             d.Rods[i.Rod].Height((i.From + i.To) / 2), structures.Top(d.Beams[i.Rod].Start))).ToArray())];
         HashSet<string> carrying = [.. beams.SelectMany(m => new[] { m.Start, m.End })];
         List<Place> places = Place.Of([.. idle.SelectMany(i => i)], Heads(frame, carrying, structures));
-        Vec3[] elsewhere = [.. openings.Where(o => !found.Any(d => d.Faces.Any(f => IsIn(o, f))))];
+        Vec3[] elsewhere = [.. openings.Where(o => !faces.Any(f => IsIn(o, f.Face)))];
         HashSet<Idle> meant = [.. places.Where(p => elsewhere.Any(o => Math.Abs(o.Z - p.Height) < Place.SameLevel && p.Has(Plan(o)))).SelectMany(p => p.Beams)];
         HashSet<string> around = [.. found.SelectMany(d => d.Gaps.Where(f => openings.Any(o => IsIn(o, f))).SelectMany(d.Around))];
         return [.. found.Select((d, i) => ToLevel(d) with { Idle = [.. idle[i].Where(b => !meant.Contains(b) && !around.Contains(b.Member))] })];
@@ -78,13 +84,13 @@ public static class Floors
             bool flat = steep.Length == 0 && nodes.Max(n => at[n].Z) - nodes.Min(n => at[n].Z) < 1;
             string name = level.Beams.Select(storey).OfType<string>().GroupBy(s => s).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
                 .FirstOrDefault()?.Key ?? FormattableString.Invariant($"Level {level.Elevation:+0.00;-0.00}");
-            List<Bay> bays = [.. level.Closed.Select(f => ToBay(f, level, Spreading.Spread(f.Edges, span), !IsBelowSomething(f, level)))];
+            List<Bay> bays = [.. level.Closed.Select(f => ToBay(f, level, null, !IsBelowSomething(f, level)))];
             // A balcony has nothing above it, but it is a floor like the one it hangs on.
             HashSet<int> floored = [.. level.Closed.Zip(bays).Where(p => !p.Second.IsRoof).SelectMany(p => p.First.Edges).Select(e => e.Line)];
             foreach ((Face face, Point across) in level.Open)
             {
                 bool roof = !IsBelowSomething(face, level) && !face.Edges.Exists(e => floored.Contains(e.Line));
-                bays.Add(ToBay(face, level, (Span.OneWay, Spreading.OneWay(face.Edges, across)), roof) with { IsOpen = true });
+                bays.Add(ToBay(face, level, across, roof) with { IsOpen = true });
             }
             return new Level(name, level.Elevation, flat, nodes, bays)
             {
@@ -102,14 +108,21 @@ public static class Floors
                 || places.Any(p => p.Height > face.Height + Place.SameLevel && Hull.Contains(p.Outline, centre));
         }
 
-        Bay ToBay(Face face, Draft level, (Span Used, List<Strip> Strips) spread, bool roof)
+        Bay ToBay(Face face, Draft level, Point? across, bool roof)
         {
-            bool opening = openings.Any(o => IsIn(o, face));
+            bool opening = openings.Any(o => IsIn(o, face) && !faces.Any(f => f.Face.Area < (1 - 1e-6) * face.Area && IsIn(o, f.Face)));
+            (Draft Level, Edge Edge)[] sides =
+            [
+                .. face.Edges.Select(e => (level, e)),
+                .. inside[face].SelectMany(i => Enumerable.Reverse(i.Face.Edges).Select(e => (i.Level, new Edge(e.Line, e.To, e.From, e.B, e.A)))),
+            ];
+            Edge[] edges = [.. sides.Select(s => s.Edge)];
+            (Span used, List<Strip> strips) = across is Point direction ? (Span.OneWay, Spreading.OneWay(edges, direction)) : Spreading.Spread(edges, span);
             List<Share> shares = [];
-            foreach (Strip s in opening ? [] : spread.Strips)
+            foreach (Strip s in opening ? [] : strips)
             {
-                Edge e = face.Edges[s.Edge];
-                Member m = level.Beams[e.Line];
+                Edge e = edges[s.Edge];
+                Member m = sides[s.Edge].Level.Beams[e.Line];
                 double length = Length(m);
                 double from = e.From + s.From * (e.To - e.From);
                 double to = e.From + s.To * (e.To - e.From);
@@ -118,10 +131,26 @@ public static class Floors
                     ? new Share(m.Id, from * length, to * length, slope * s.WidthFrom, slope * s.WidthTo)
                     : new Share(m.Id, to * length, from * length, slope * s.WidthTo, slope * s.WidthFrom));
             }
-            return new Bay([.. face.Edges.Select(e => e.A)], face.Area, spread.Used, roof, opening, shares) { Heights = face.Heights };
+            return new Bay([.. face.Edges.Select(e => e.A)], face.Area - inside[face].Sum(i => i.Face.Area), used, roof, opening, shares) { Heights = face.Heights };
         }
 
         static bool IsIn(Vec3 opening, Face face) => Math.Abs(opening.Z - face.Height) < Place.SameLevel && Contains(face.Edges, Plan(opening));
+    }
+
+    /// <summary>Whether one lies inside the other on the same level. It may touch the edge, for within a millimetre nothing is joined.</summary>
+    private static bool Surrounds(Face outer, Face inner)
+    {
+        if (inner.Area >= outer.Area || Math.Abs(inner.Height - outer.Height) > Layers.Storey)
+        {
+            return false;
+        }
+        Point centre = Centre(inner.Edges);
+        Point[] corners = [.. inner.Edges.Select(e => e.A + 2e-3 / (centre - e.A).Length * (centre - e.A))];
+        return corners.All(c => Contains(outer.Edges, c))
+            && !corners.Where((a, i) => outer.Edges.Exists(e => Cross(a, corners[(i + 1) % corners.Length], e))).Any();
+
+        static bool Cross(Point a, Point b, Edge e) =>
+            (b - a).Cross(e.A - a) > 0 != (b - a).Cross(e.B - a) > 0 && (e.B - e.A).Cross(a - e.A) > 0 != (e.B - e.A).Cross(b - e.A) > 0;
     }
 
     /// <summary>Nodes that hang together through members, whatever kind they are.</summary>

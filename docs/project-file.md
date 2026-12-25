@@ -58,7 +58,8 @@ level. Compare that with the drawings. Where beams do not close a bay, it does t
 | A sloping beam leads from one floor to the next: a stair, a ramp, or a brace that is drawn as a beam | Nothing, with a warning. |
 
 If there is no floor in such a place, put a point there into `openings`, and the message goes away, except for sloping beams. If
-there is one, the building file lacks a beam. Floors that reach out beyond the outermost beams are not seen at all.
+there is one, the building file lacks a beam. If one bay lies inside another, such as a stair tower that stands free in a hall, the
+point empties only the inner one, whose area is not loaded twice either way. Floors that reach out beyond the outermost beams are not seen at all.
 
 **Wind.** The pressure acts on the outline of the frame as it is seen along X and along Y, from the lowest support up to the highest
 beam, a pitched roof up to its ridge. The outline is cut into upright strips. In each strip a level takes half of the wall below it

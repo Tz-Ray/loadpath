@@ -16,7 +16,10 @@ public enum Span
 /// <param name="From">Share of the edge's length from its start.</param>
 internal readonly record struct Strip(int Edge, double From, double To, double WidthFrom, double WidthTo);
 
-/// <summary>Decides how much floor each edge of a bay carries. The widths are exact, not sampled. An edge with line -1 is an open side without a beam.</summary>
+/// <summary>
+/// Decides how much floor each edge of a bay carries. The widths are exact, not sampled. An edge with line -1 is an open side without a beam.
+/// The edges of bays inside it follow its own, clockwise.
+/// </summary>
 internal static class Spreading
 {
     /// <summary>Bays longer than this many times their width span one way.</summary>

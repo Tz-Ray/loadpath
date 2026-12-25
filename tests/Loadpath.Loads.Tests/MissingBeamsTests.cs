@@ -66,6 +66,10 @@ public class MissingBeamsTests
         LoadedFrame open = Skeleton.Box().Without("r0").Load(Options with { Openings = [new(3, 3, 8)] });
         Assert.DoesNotContain(open.Findings, f => f.Severity != Severity.Note);
         Assert.Equal(0, Skeleton.Sum(open, "Lr").Z);
+        // Where nothing at all is loaded, the area that was left empty is told all the more.
+        LoadedFrame empty = Skeleton.Box().Load(Options with { Openings = [new(3, 3, 4), new(3, 3, 8)] });
+        Assert.Equal((0, 0), (Skeleton.Sum(empty, "L").Z, Skeleton.Sum(empty, "Lr").Z));
+        Assert.Contains("72 m² are left empty as openings", Assert.Single(empty.Findings, f => f.Code == "floors").Message, StringComparison.Ordinal);
         // The opening is in the floor, so it says nothing about the roof.
         LoadedFrame other = Skeleton.Box().Without("r0", "r2").Load(Options with { Openings = [new(3, 3, 4)] });
         Assert.Contains(other.Findings, f => f.Code == "level-without-floor");

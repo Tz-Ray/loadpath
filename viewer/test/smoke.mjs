@@ -191,9 +191,12 @@ const TESTS = {
         await press(page, '#tab-joints');
         assert.match(await text(page, '#panel > :not([hidden]) .legend'), /Number of ends/);
         const crowded = structuredClone(doc);
-        for (const m of crowded.members) [m.name, m.storey] = [m.name.slice(0, 2), 'A storey with a name that needs far more room than there is'];
+        crowded.members.forEach((m, i) => {
+            m.name = i % 2 ? m.name.slice(0, 2) : `W460X60 ${100000 + i}`;
+            m.storey = 'A storey with a name that needs far more room than there is';
+        });
         await using(calm, async (other) => {
-            for (const tab of ['overview', 'forces']) {
+            for (const tab of ['overview', 'forces', 'joints']) {
                 await press(other, `#tab-${tab}`);
                 const lines = await other.evaluate(`[...document.querySelectorAll('#panel > :not([hidden]) .row .name')].map((e) => {
                     const range = document.createRange();

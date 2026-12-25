@@ -169,6 +169,7 @@ section + p, section + .field, section + [hidden] + .field { margin-top: 16px; }
 .row .value { flex: none; margin-left: auto; white-space: nowrap; }
 .value { font-variant-numeric: tabular-nums; }
 .row.joint { display: grid; grid-template-columns: 11px minmax(0, 1fr) auto; gap: 1px 8px; }
+.row.joint .name { max-width: none; }
 .row.joint .wide { grid-column: 2 / -1; }
 .more { width: 100%; padding: 7px 4px; color: var(--link); border-top: 1px solid var(--rule); }
 .more:hover { background: var(--hover); }

@@ -6,18 +6,36 @@ namespace Loadpath.Ifc;
 /// <remarks>
 /// In many files the faces look in any direction, so neighbours are first turned to agree with each other. Bars that touch have
 /// their ends drawn twice; such a pair of faces encloses nothing and is taken out, which makes one piece of the two bars. Pieces
-/// that merely share an edge stay apart, because more than two faces meet there.
+/// that merely share an edge stay apart, because more than two faces meet there. Some programs let two short edges run along one
+/// long one, which is then divided.
 /// </remarks>
 internal static class MeshVolume
 {
-    /// <returns>The sum over all pieces, or null if one of them has a gap.</returns>
-    public static double? Of(Mesh mesh)
+    /// <summary>How far a corner may lie beside an edge that it divides, in metres.</summary>
+    private const double OnEdge = 1e-6;
+
+    /// <summary>With more loose edges than this, a mesh is just open.</summary>
+    private const int MostLoose = 1_000;
+
+    /// <returns>
+    /// The sum over all pieces, and the faces in groups that are closed: its shells or, where one shell only closes another, all
+    /// together. Null if there is a gap.
+    /// </returns>
+    public static (double Volume, IReadOnlyList<IReadOnlyList<Face>> Pieces)? Of(Mesh mesh, Action<long> spend)
     {
         int[] corner = Corners(mesh.Vertices);
+        return OfPieces(mesh, mesh.Shells, corner, spend) is double sum ? (sum, mesh.Shells)
+            : mesh.Shells.Count > 1 && OfPieces(mesh, [[.. mesh.Faces]], corner, spend) is double whole ? (whole, [[.. mesh.Faces]])
+            : null;
+    }
+
+    private static double? OfPieces(Mesh mesh, IReadOnlyList<IReadOnlyList<Face>> pieces, int[] corner, Action<long> spend)
+    {
         double volume = 0;
-        foreach (IReadOnlyList<Face> shell in mesh.Shells)
+        foreach (IReadOnlyList<Face> piece in pieces)
         {
-            if (OfShell(mesh.Vertices, Unpaired(shell.Select(face => Sound(mesh, face, corner)))) is not double part)
+            List<Face> faces = Unpaired(piece.Select(face => Sound(mesh, face, corner)));
+            if ((OfShell(mesh.Vertices, faces) ?? OfShell(mesh.Vertices, Divided(mesh.Vertices, faces, spend))) is not double part)
             {
                 return null;
             }
@@ -65,6 +83,39 @@ internal static class MeshVolume
         }
 
         return [.. single.Values];
+    }
+
+    /// <summary>The faces with their loose edges, on which only one face lies, divided where the corners of others meet them.</summary>
+    private static List<Face> Divided(IReadOnlyList<Vec3> vertices, List<Face> faces, Action<long> spend)
+    {
+        HashSet<(int, int)> loose =
+            [.. faces.SelectMany(Edges).GroupBy(edge => edge.Ends).Where(uses => uses.Count() == 1).Select(uses => uses.Key)];
+        if (loose.Count > MostLoose)
+        {
+            return faces;
+        }
+
+        int[] corners = [.. loose.SelectMany(ends => new[] { ends.Item1, ends.Item2 }).Distinct()];
+        spend((long)loose.Count * corners.Length);
+        return [.. faces.Select(face => new Face([.. face.Loops.Select(Divide)]))];
+
+        int[] Divide(int[] loop) => [.. loop.Zip([.. loop.Skip(1), loop[0]])
+            .SelectMany(edge => Between(edge.First, edge.Second).Prepend(edge.First))];
+
+        IEnumerable<int> Between(int from, int to)
+        {
+            if (!loose.Contains((Math.Min(from, to), Math.Max(from, to))))
+            {
+                return [];
+            }
+
+            Vec3 along = vertices[to] - vertices[from];
+            Vec3 unit = along.Normalized();
+            return corners.Where(corner => (vertices[corner] - vertices[from]).Cross(unit).Length < OnEdge)
+                .Select(corner => (Corner: corner, At: (vertices[corner] - vertices[from]).Dot(unit)))
+                .Where(place => place.At > OnEdge && place.At < along.Length - OnEdge)
+                .OrderBy(place => place.At).Select(place => place.Corner);
+        }
     }
 
     private static double? OfShell(IReadOnlyList<Vec3> vertices, List<Face> faces)

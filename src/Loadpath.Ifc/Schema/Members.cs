@@ -27,7 +27,7 @@ internal sealed class Members
         placements = new Placements(data);
         curves = new Curves(data, placements);
         profiles = new Profiles(data, placements, curves);
-        bodies = new Bodies(data, placements, profiles, curves, new Meshes(data, curves));
+        bodies = new Bodies(data, placements, profiles, curves, new Meshes(data, placements, curves));
         materials = new Materials(data);
     }
 
@@ -120,10 +120,16 @@ internal sealed class Members
         Loss loss = member.Openwork is not null ? default
             : openings.Count > unknown ? Losses.Of(member with { Cuts = cuts }, flangesCount, data.Spend)
             : InBody(unplaced, flangesCount);
+        bool measured = cuts.Exists(cut => cut.Cut.Outside is not null);
         if (!loss.IsSmall)
         {
-            data.Remarks.Differs(
-                "section-cut", $"cuts and openings in the member are too large to be left out: {loss}; the whole section is used");
+            string what = measured ? "parts of the section that are missing from the body are too large"
+                : "cuts and openings in the member are too large";
+            data.Remarks.Differs("section-cut", $"{what} to be left out: {loss}; the whole section is used");
+        }
+        else if (measured && loss.ToString() is { Length: > 0 } small)
+        {
+            data.Remarks.Note("body-partial", $"what is missing from the body is small and left out: {small}");
         }
 
         return loss;

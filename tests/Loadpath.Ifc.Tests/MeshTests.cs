@@ -140,48 +140,124 @@ public class MeshTests
         Assert.Contains(Read(withVoids).Findings, f => f.Code == "cavities-ignored");
     }
 
+    /// <summary>A round bar of 100 mm, 3 m long, whose wall has a seam.</summary>
+    private const string Cylinder = """
+        #30=IFCADVANCEDBREP(#31);
+        #31=IFCCLOSEDSHELL((#32,#33,#34));
+        #32=IFCADVANCEDFACE((#35),#38,.T.);
+        #33=IFCADVANCEDFACE((#36),#39,.T.);
+        #34=IFCADVANCEDFACE((#37),#80,.T.);
+        #35=IFCFACEOUTERBOUND(#41,.F.);
+        #36=IFCFACEOUTERBOUND(#42,.T.);
+        #37=IFCFACEOUTERBOUND(#43,.T.);
+        #38=IFCPLANE(#9);
+        #39=IFCPLANE(#70);
+        #41=IFCEDGELOOP((#44));
+        #42=IFCEDGELOOP((#45));
+        #43=IFCEDGELOOP((#44,#46,#47,#48));
+        #44=IFCORIENTEDEDGE(*,*,#51,.T.);
+        #45=IFCORIENTEDEDGE(*,*,#52,.T.);
+        #46=IFCORIENTEDEDGE(*,*,#53,.T.);
+        #47=IFCORIENTEDEDGE(*,*,#52,.F.);
+        #48=IFCORIENTEDEDGE(*,*,#53,.F.);
+        #51=IFCEDGECURVE(#61,#61,#63,.T.);
+        #52=IFCEDGECURVE(#62,#62,#64,.T.);
+        #53=IFCEDGECURVE(#61,#62,#65,.T.);
+        #61=IFCVERTEXPOINT(#66);
+        #62=IFCVERTEXPOINT(#67);
+        #63=IFCCIRCLE(#9,0.05);
+        #64=IFCCIRCLE(#70,0.05);
+        #65=IFCLINE(#66,#68);
+        #66=IFCCARTESIANPOINT((0.05,0.,0.));
+        #67=IFCCARTESIANPOINT((0.05,0.,3.));
+        #68=IFCVECTOR(#6,1.);
+        #69=IFCCARTESIANPOINT((0.,0.,3.));
+        #70=IFCAXIS2PLACEMENT3D(#69,$,$);
+        #80=IFCCYLINDRICALSURFACE(#9,0.05);
+        """;
+
     [Fact]
     public void A_cylinder_with_true_circles_as_edges_is_a_round_bar()
     {
-        const string Data = """
-            #30=IFCADVANCEDBREP(#31);
-            #31=IFCCLOSEDSHELL((#32,#33,#34));
-            #32=IFCADVANCEDFACE((#35),#38,.T.);
-            #33=IFCADVANCEDFACE((#36),#39,.T.);
-            #34=IFCADVANCEDFACE((#37),#80,.T.);
-            #35=IFCFACEOUTERBOUND(#41,.F.);
-            #36=IFCFACEOUTERBOUND(#42,.T.);
-            #37=IFCFACEOUTERBOUND(#43,.T.);
-            #38=IFCPLANE(#9);
-            #39=IFCPLANE(#70);
-            #41=IFCEDGELOOP((#44));
-            #42=IFCEDGELOOP((#45));
-            #43=IFCEDGELOOP((#44,#46,#47,#48));
-            #44=IFCORIENTEDEDGE(*,*,#51,.T.);
-            #45=IFCORIENTEDEDGE(*,*,#52,.T.);
-            #46=IFCORIENTEDEDGE(*,*,#53,.T.);
-            #47=IFCORIENTEDEDGE(*,*,#52,.F.);
-            #48=IFCORIENTEDEDGE(*,*,#53,.F.);
-            #51=IFCEDGECURVE(#61,#61,#63,.T.);
-            #52=IFCEDGECURVE(#62,#62,#64,.T.);
-            #53=IFCEDGECURVE(#61,#62,#65,.T.);
-            #61=IFCVERTEXPOINT(#66);
-            #62=IFCVERTEXPOINT(#67);
-            #63=IFCCIRCLE(#9,0.05);
-            #64=IFCCIRCLE(#70,0.05);
-            #65=IFCLINE(#66,#68);
-            #66=IFCCARTESIANPOINT((0.05,0.,0.));
-            #67=IFCCARTESIANPOINT((0.05,0.,3.));
-            #68=IFCVECTOR(#6,1.);
-            #69=IFCCARTESIANPOINT((0.,0.,3.));
-            #70=IFCAXIS2PLACEMENT3D(#69,$,$);
-            #80=IFCCYLINDRICALSURFACE(#9,0.05);
-            """;
-
-        (PhysicalMember member, _) = Read(Data);
+        (PhysicalMember member, _) = Read(Cylinder);
 
         Assert.Equal(new RoundShape(0.1), member.Shape);
         Ifc.Near(new(0, 0, 3), member.End, 1e-6);
+        Assert.Null(member.NotAsDrawn);
+    }
+
+    [Theory]
+    [InlineData("#66,#67", true)]
+    [InlineData("#66,#69,#67", false)]
+    public void An_edge_with_a_bend_is_not_taken_as_straight_in_silence(string points, bool straight)
+    {
+        string body = Cylinder.Replace("IFCLINE(#66,#68)", $"IFCPOLYLINE(({points}))", StringComparison.Ordinal);
+        Assert.Equal(straight, Read(body).Member.NotAsDrawn is null);
+    }
+
+    /// <summary>
+    /// A flat bar of 100 x 10 mm with a round hole through it, whose wall is a cylinder. Most programs give the wall a seam,
+    /// some give it two loops.
+    /// </summary>
+    [Theory]
+    [InlineData(22, "IFCCYLINDRICALSURFACE(#60,{0})", true)]
+    [InlineData(30, "IFCCYLINDRICALSURFACE(#60,{0})", false)] // 30 % of the section
+    [InlineData(22, "IFCSURFACEOFLINEAREXTRUSION(#59,$,#8,10.)", true)]
+    [InlineData(30, "IFCSURFACEOFLINEAREXTRUSION(#59,$,#8,10.)", false)]
+    [InlineData(22, "IFCSPHERICALSURFACE(#60,{0})", false)] // nobody can tell what this is
+    public void A_round_hole_is_measured(double size, string surface, bool small)
+    {
+        string radius = Ifc.Number(size / 2);
+        foreach (string wall in new[] { "#51", "#52,#53" })
+        {
+            string data = $"""
+                #30=IFCADVANCEDBREP(#31);
+                #31=IFCCLOSEDSHELL((#32,#33,#34,#35,#36,#37,#38));
+                #32=IFCFACE((#42));#42=IFCFACEOUTERBOUND(#72,.T.);#72=IFCPOLYLOOP((#80,#83,#82,#81));
+                #33=IFCFACE((#43));#43=IFCFACEOUTERBOUND(#73,.T.);#73=IFCPOLYLOOP((#84,#85,#86,#87));
+                #34=IFCFACE((#44));#44=IFCFACEOUTERBOUND(#74,.T.);#74=IFCPOLYLOOP((#81,#82,#86,#85));
+                #35=IFCFACE((#45));#45=IFCFACEOUTERBOUND(#75,.T.);#75=IFCPOLYLOOP((#83,#80,#84,#87));
+                #36=IFCFACE((#46,#52));#46=IFCFACEOUTERBOUND(#76,.T.);#76=IFCPOLYLOOP((#80,#81,#85,#84));
+                #37=IFCFACE((#47,#53));#47=IFCFACEOUTERBOUND(#77,.T.);#77=IFCPOLYLOOP((#82,#83,#87,#86));
+                #38=IFCADVANCEDFACE(({wall}),#50,.F.);
+                #50={string.Format(null, surface, radius)};
+                #51=IFCFACEOUTERBOUND(#54,.T.);#54=IFCEDGELOOP((#61,#62,#63,#64));
+                #52=IFCFACEBOUND(#55,.T.);#55=IFCEDGELOOP((#61));
+                #53=IFCFACEBOUND(#56,.T.);#56=IFCEDGELOOP((#63));
+                #59=IFCARBITRARYOPENPROFILEDEF(.CURVE.,$,#68);
+                #60=IFCAXIS2PLACEMENT3D(#90,#8,#7);
+                #61=IFCORIENTEDEDGE(*,*,#65,.T.);
+                #62=IFCORIENTEDEDGE(*,*,#66,.T.);
+                #63=IFCORIENTEDEDGE(*,*,#67,.F.);
+                #64=IFCORIENTEDEDGE(*,*,#66,.F.);
+                #65=IFCEDGECURVE(#91,#91,#68,.T.);
+                #66=IFCEDGECURVE(#91,#92,#70,.T.);
+                #67=IFCEDGECURVE(#92,#92,#69,.T.);
+                #68=IFCCIRCLE(#60,{radius});
+                #69=IFCCIRCLE(#71,{radius});
+                #70=IFCLINE(#93,#95);
+                #71=IFCAXIS2PLACEMENT3D(#96,#8,#7);
+                #80=IFCCARTESIANPOINT((-50.,-5.,0.));
+                #81=IFCCARTESIANPOINT((50.,-5.,0.));
+                #82=IFCCARTESIANPOINT((50.,5.,0.));
+                #83=IFCCARTESIANPOINT((-50.,5.,0.));
+                #84=IFCCARTESIANPOINT((-50.,-5.,1000.));
+                #85=IFCCARTESIANPOINT((50.,-5.,1000.));
+                #86=IFCCARTESIANPOINT((50.,5.,1000.));
+                #87=IFCCARTESIANPOINT((-50.,5.,1000.));
+                #90=IFCCARTESIANPOINT((0.,-5.,500.));
+                #91=IFCVERTEXPOINT(#93);
+                #92=IFCVERTEXPOINT(#94);
+                #93=IFCCARTESIANPOINT(({radius},-5.,500.));
+                #94=IFCCARTESIANPOINT(({radius},5.,500.));
+                #95=IFCVECTOR(#8,1.);
+                #96=IFCCARTESIANPOINT((0.,5.,500.));
+                """;
+            PhysicalMember member = Ifc.One(Ifc.File(Ifc.Element(data))).Member;
+            Assert.Equal(new RectangleShape(0.1, 0.01), member.Shape);
+            Assert.Equal(1, (member.End - member.Start).Length, 1e-9);
+            Assert.Equal(small, member.NotAsDrawn is null);
+        }
     }
 
     [Fact]
@@ -209,6 +285,28 @@ public class MeshTests
         Ifc.Near(new(0, 0, 4), member.End);
         Assert.Contains(findings, f => f.Code == "several-solids");
         Assert.Contains(findings, f => f.Code == "envelope-only" && f.Message.Contains("50 %", StringComparison.Ordinal));
+    }
+
+    /// <summary>One side is drawn as two faces, so two short edges run along each long one of its neighbours.</summary>
+    [Theory]
+    [InlineData("#107", true)]
+    [InlineData("#106", false)]
+    public void Edges_may_be_divided_on_one_side_only(string last, bool closed)
+    {
+        string body = $"""
+            #30=IFCPOLYGONALFACESET(#40,.T.,(#101,#102,#103,#104,#105,#106,{last}),$);
+            #40=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(0.1,0.,0.),(0.1,0.3,0.),(0.,0.3,0.),(0.,0.,4.),(0.1,0.,4.),(0.1,0.3,4.),(0.,0.3,4.),(0.,0.,1.),(0.1,0.,1.)));
+            #101=IFCINDEXEDPOLYGONALFACE((4,3,2,1));
+            #102=IFCINDEXEDPOLYGONALFACE((5,6,7,8));
+            #103=IFCINDEXEDPOLYGONALFACE((2,3,7,6));
+            #104=IFCINDEXEDPOLYGONALFACE((3,4,8,7));
+            #105=IFCINDEXEDPOLYGONALFACE((4,1,5,8));
+            #106=IFCINDEXEDPOLYGONALFACE((1,2,10,9));
+            #107=IFCINDEXEDPOLYGONALFACE((9,10,6,5));
+            """;
+        PhysicalMember member = Read(body).Member;
+        Assert.Equal(new RectangleShape(0.3, 0.1), member.Shape);
+        Assert.Equal(closed, member.NotAsDrawn is null);
     }
 
     [Fact]

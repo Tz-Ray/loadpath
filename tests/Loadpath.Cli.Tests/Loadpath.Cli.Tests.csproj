@@ -6,6 +6,7 @@
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
     <Content Include="../Loadpath.Ifc.Tests/Files/portal.ifc" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../Loadpath.Ifc.Tests/Blocks.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Loadpath.Cli/Loadpath.Cli.csproj" />

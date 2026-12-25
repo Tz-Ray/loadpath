@@ -3,14 +3,23 @@ using Loadpath.Model;
 namespace Loadpath.Ifc;
 
 /// <summary>What was made of a body that is given only by its faces.</summary>
-/// <param name="Prismatic">Whether every vertex lies on the outline, so that the section really is the same all along.</param>
-internal sealed record MeshMember(Straight Member, bool Prismatic);
+/// <param name="Prismatic">
+/// Whether every vertex lies on the outline of the section. What is missing from the prism of that section is then in the cuts of
+/// the member: slanted ends as planes, and openings, notches and gaps as everything that lies outside the body.
+/// </param>
+/// <param name="Volume">Volume of the material, or null if the faces do not close, so that nothing can be said about it.</param>
+internal sealed record MeshMember(Straight Member, bool Prismatic, double? Volume)
+{
+    /// <summary>Whether the body fills its section from one end to the other.</summary>
+    public bool Whole => Prismatic && Member.Cuts.All(cut => cut.IsEnd);
+}
 
 /// <summary>Fits a straight member to a mesh.</summary>
 /// <remarks>
 /// Side faces of a prism are parallel to its axis, so the axis is the direction that the face normals avoid. Seen along that
-/// axis, the faces at one end cover the section exactly once, whatever the shape of the end; edges between two of them cancel
-/// and what remains is the outline.
+/// axis, the faces on one side of any place cover the section at that place exactly once, whatever the shape of the end; edges
+/// between two of them cancel and what remains is the outline. An opening adds faces that look at each other, so the section is
+/// tried at several places, and the largest one that the whole body fits into counts.
 /// </remarks>
 internal static class MeshFit
 {
@@ -19,6 +28,9 @@ internal static class MeshFit
 
     /// <summary>Vertices this close together, in metres and seen along the axis, are one corner of the section.</summary>
     private const double SamePoint = 1e-4;
+
+    /// <summary>At how many places the section is looked at. A lattice has more, but no section that it fits into.</summary>
+    private const int MostPlaces = 16;
 
     /// <param name="spend">Told how much work is about to be done; it may refuse by throwing.</param>
     /// <returns>Null if the vertices have no extent in all three directions.</returns>
@@ -49,21 +61,29 @@ internal static class MeshFit
 
         double low = along.Min();
         double high = along.Max();
-        double middle = (low + high) / 2;
-        List<Face> ends =
-            [.. mesh.Faces.Where(face => Math.Abs(mesh.AreaVector(face).Dot(axis)) > SideFace * mesh.AreaVector(face).Length)];
-        List<Face> lower = [.. ends.Where(face => face.Loops[0].All(i => along[i] < middle))];
-        List<Face> upper = [.. ends.Where(face => face.Loops[0].All(i => along[i] > middle))];
-
-        Outline? outline = Covered(lower, place, grid.Points, asDrawn: true)
-            ?? Covered(lower, place, grid.Points, asDrawn: false);
-        bool prismatic = outline is not null && OnOutline(outline, grid.Points, spend);
-        if (!prismatic)
+        if (high - low < SamePoint)
         {
-            outline = Outline.Create(Outline.Hull(grid.Points), []);
+            return null;
         }
 
-        if (outline is null || high - low < SamePoint)
+        (Face Face, double Low, double High)[] across =
+            [.. mesh.Faces.Where(face => Math.Abs(mesh.AreaVector(face).Dot(axis)) > SideFace * mesh.AreaVector(face).Length)
+                .Select(face => (face, face.Loops[0].Min(i => along[i]), face.Loops[0].Max(i => along[i])))];
+        Outline? outline = null;
+        foreach (double at in Open(across.Select(face => (face.Low, face.High)), low, high))
+        {
+            List<Face> below = [.. across.Where(face => face.High < at).Select(face => face.Face)];
+            spend(below.Sum(face => face.Loops.Sum(loop => (long)loop.Length)));
+            Outline? found = Covered(below, place, grid.Points, asDrawn: true) ?? Covered(below, place, grid.Points, asDrawn: false);
+            if (found is not null && found.Area > 1.001 * (outline?.Area ?? 0) && OnOutline(found, grid.Points, spend))
+            {
+                outline = found;
+            }
+        }
+
+        bool prismatic = outline is not null;
+        outline ??= Outline.Create(Outline.Hull(grid.Points), []);
+        if (outline is null)
         {
             return null;
         }
@@ -76,10 +96,62 @@ internal static class MeshFit
         }
 
         Vec3 centre = plane.Point(outline.Centroid);
-        Vec3 start = centre + (prismatic ? End(mesh, lower, centre, axis) ?? low : low) * axis;
-        Vec3 end = centre + (prismatic ? End(mesh, upper, centre, axis) ?? high : high) * axis;
+        var first = Cut.Behind(centre + low * axis, -axis);
+        var last = Cut.Behind(centre + high * axis, axis);
+        if (prismatic)
+        {
+            first = End(mesh, across.Select(face => face.Face), centre, -axis, spend) ?? first;
+            last = End(mesh, across.Select(face => face.Face), centre, axis, spend) ?? last;
+        }
+
         PlacedSection section = prismatic ? Sections.FromOutline(outline, plane) : Sections.Bare(outline, plane);
-        return new MeshMember(Straight.Create(start, end, section, outline.Area), prismatic);
+        (double Volume, IReadOnlyList<IReadOnlyList<Face>> Pieces)? closed = MeshVolume.Of(mesh, spend);
+        Straight member = Straight.Create(Crossing(first), Crossing(last), section, outline.Area);
+        return new MeshMember(member with { Cuts = Missing() }, prismatic, closed?.Volume);
+
+        Vec3 Crossing(Cut end) => centre + (end.Point - centre).Dot(end.Inwards!.Value) / axis.Dot(end.Inwards.Value) * axis;
+
+        IReadOnlyList<(Cut, bool)> Missing()
+        {
+            (Cut, bool)[] ends = [(first, true), (last, true)];
+            bool plain = mesh.Faces.All(face => IsAlong(face) || Ends(first, face) || Ends(last, face));
+            if (prismatic && plain)
+            {
+                return axis.Cross(first.Inwards!.Value).Length + axis.Cross(last.Inwards!.Value).Length < 1e-6 ? [] : ends;
+            }
+
+            if (closed is null)
+            {
+                return [];
+            }
+
+            var body = new DrawnBody(mesh, closed.Value.Pieces, plane, outline, Tolerance(outline), spend);
+            var outside = new Cut(origin, null, plane.Inverse(), [], false) { Outside = body };
+            return prismatic ? [.. ends, (outside, false)] : [(outside, false)];
+        }
+
+        bool IsAlong(Face face) => Math.Abs(mesh.AreaVector(face).Dot(axis)) <= 1e-6 * mesh.AreaVector(face).Length;
+
+        bool Ends(Cut end, Face face) =>
+            face.Loops[0].All(i => Math.Abs((mesh.Vertices[i] - end.Point).Dot(end.Inwards!.Value)) < SamePoint);
+    }
+
+    /// <summary>The middles of the stretches that no face crosses, the longest one first.</summary>
+    private static IEnumerable<double> Open(IEnumerable<(double Low, double High)> faces, double low, double high)
+    {
+        List<(double From, double To)> open = [];
+        double reached = low;
+        foreach ((double from, double to) in faces.Order().Append((high, high)))
+        {
+            if (from - reached > SamePoint)
+            {
+                open.Add((reached, from));
+            }
+
+            reached = Math.Max(reached, to);
+        }
+
+        return open.OrderByDescending(part => part.To - part.From).Take(MostPlaces).Select(part => (part.From + part.To) / 2);
     }
 
     private static Vec3 Axis(Mesh mesh)
@@ -131,7 +203,9 @@ internal static class MeshFit
         double area = Outline.SignedArea(outer);
         List<IReadOnlyList<P2>> others =
             [.. loops.Where(l => l != outer && Math.Abs(Outline.SignedArea(l)) > 1e-3 * Math.Abs(area))];
-        return others.All(l => Outline.SignedArea(l) * area < 0) ? Outline.Create(outer, others) : null;
+        return others.All(l => Outline.SignedArea(l) * area < 0 && l.All(Within)) ? Outline.Create(outer, others) : null;
+
+        bool Within(P2 p) => Outline.Contains(outer, p) || Outline.Distance(outer, p) < SamePoint;
     }
 
     private static bool Cancel(Dictionary<(int From, int To), int> edges, (int From, int To) edge)
@@ -185,21 +259,41 @@ internal static class MeshFit
     {
         List<IReadOnlyList<P2>> loops = [outline.Outer, .. outline.Holes];
         spend((long)points.Count * loops.Sum(loop => loop.Count));
-        double tolerance = 1e-4 + 0.002 * Math.Max(outline.Size.X, outline.Size.Y);
-        return points.All(p => loops.Any(loop => Outline.Distance(loop, p) <= tolerance));
+        return points.All(p => loops.Any(loop => Outline.Distance(loop, p) <= Tolerance(outline)));
     }
 
-    /// <summary>Where the line through the centroid leaves the body, if the end is a single plane.</summary>
-    private static double? End(Mesh mesh, List<Face> faces, Vec3 centre, Vec3 axis)
+    /// <summary>How far a corner may lie beside the outline.</summary>
+    private static double Tolerance(Outline outline) => 1e-4 + 0.002 * Math.Max(outline.Size.X, outline.Size.Y);
+
+    /// <summary>
+    /// The plane in which the line through the centroid leaves the body: a face at that end that has the whole body behind it.
+    /// </summary>
+    private static Cut? End(Mesh mesh, IEnumerable<Face> faces, Vec3 centre, Vec3 outwards, Action<long> spend)
     {
-        if (faces.Count == 0)
+        Cut? end = null;
+        double nearest = double.PositiveInfinity;
+        foreach (Face face in faces)
         {
-            return null;
+            Vec3 normal = mesh.AreaVector(face).Normalized();
+            normal = normal.Dot(outwards) > 0 ? normal : -normal;
+            Vec3 corner = mesh.Vertices[face.Loops[0][0]];
+            double at = (corner - centre).Dot(normal) / outwards.Dot(normal);
+            if (at < nearest - SamePoint)
+            {
+                int behind = 0;
+                while (behind < mesh.Vertices.Count && (mesh.Vertices[behind] - corner).Dot(normal) < SamePoint)
+                {
+                    behind++;
+                }
+
+                spend(behind);
+                if (behind == mesh.Vertices.Count)
+                {
+                    (end, nearest) = (Cut.Behind(corner, normal), at);
+                }
+            }
         }
 
-        Vec3 normal = mesh.AreaVector(faces[0]).Normalized();
-        Vec3 corner = mesh.Vertices[faces[0].Loops[0][0]];
-        bool plane = faces.All(face => face.Loops[0].All(i => Math.Abs((mesh.Vertices[i] - corner).Dot(normal)) < 1e-4));
-        return plane ? (corner - centre).Dot(normal) / axis.Dot(normal) : null;
+        return end;
     }
 }

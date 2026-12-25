@@ -3,7 +3,7 @@ using Loadpath.Model;
 namespace Loadpath.Ifc;
 
 /// <summary>
-/// Material taken away by a boolean difference: one side of a plane, the inside of an extruded outline, or both at once.
+/// Material taken away: one side of a plane, the inside of an extruded outline, both at once, or everything outside a body.
 /// </summary>
 /// <param name="Point">A point on the plane.</param>
 /// <param name="Inwards">Perpendicular to the plane, towards the side that is taken away; null without a plane.</param>
@@ -15,9 +15,13 @@ internal sealed record Cut(Vec3 Point, Vec3? Inwards, Affine? ToOutline, IReadOn
     /// <summary>How much work it is to test one line.</summary>
     public int Cost => Boundary.Count + 1;
 
+    /// <summary>What is left, if everything else is taken away. A body given by faces is cut out of its prism like this.</summary>
+    public DrawnBody? Outside { get; init; }
+
     /// <summary>Points on the edges of what is taken away.</summary>
     public IEnumerable<Vec3> Corners => ToOutline?.Inverse() is not Affine space ? []
-        : Boundary.Select(p => space.Point(p)).SelectMany(p => HasEnds ? new[] { p, p + space.Z } : [p]);
+        : (Outside?.Places ?? Boundary).Select(p => space.Point(p))
+            .SelectMany(p => HasEnds ? new[] { p, p + space.Z } : [p]);
 
     /// <summary>The same cut without its outline, or null if it is a body with ends.</summary>
     public Cut? Unbounded => Inwards is null ? null : this with { ToOutline = null, Boundary = [] };
@@ -46,12 +50,31 @@ internal sealed record Cut(Vec3 Point, Vec3? Inwards, Affine? ToOutline, IReadOn
 
         Vec3 p = local.Point(start);
         Vec3 d = local.Direction(direction);
+        if (Outside is not null)
+        {
+            return Between([.. Outside.Along(new P2(p.X, p.Y)).Select(part => d.Z > 0
+                ? (part.From - p.Z, part.To - p.Z) : (p.Z - part.To, p.Z - part.From)).Order()]);
+        }
+
         if (HasEnds)
         {
             limits = Common(limits, Common(Beyond(p.Z, d.Z), Beyond(1 - p.Z, -d.Z)));
         }
 
         return Inside(new P2(p.X, p.Y), new P2(d.X, d.Y)).Select(part => Common(part, limits)).Where(part => part.From < part.To);
+    }
+
+    /// <summary>What some stretches of a line leave free.</summary>
+    private static IEnumerable<(double From, double To)> Between(IReadOnlyList<(double From, double To)> parts)
+    {
+        double from = double.NegativeInfinity;
+        foreach ((double start, double end) in parts)
+        {
+            yield return (from, start);
+            from = end;
+        }
+
+        yield return (from, double.PositiveInfinity);
     }
 
     /// <summary>Where value + t * slope is positive.</summary>

@@ -31,8 +31,8 @@ public sealed record PhysicalMember(
     public double? OpenworkArea { get; init; }
 
     /// <summary>
-    /// Why the member cannot be checked as it is drawn, or null if it can: a large opening or cut, a section that changes, an axis
-    /// that is bent. <see cref="Shape"/> and the axis are then only what stands for it, and it must not be reported as passed.
+    /// Why the member cannot be checked as it is drawn, or null if it can: a large opening, cut or gap, a section that changes, an
+    /// axis that is bent. <see cref="Shape"/> and the axis are then only what stands for it, and it must not be reported as passed.
     /// </summary>
     public string? NotAsDrawn { get; init; }
 

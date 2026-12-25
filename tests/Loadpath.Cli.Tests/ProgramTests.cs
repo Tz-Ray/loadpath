@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
+using Loadpath.Ifc.Tests;
 using Loadpath.Model;
 
 namespace Loadpath.Cli.Tests;
@@ -115,6 +118,94 @@ public sealed class ProgramTests : IDisposable
         (int status, string output) = Run("check", file);
         Assert.Contains($"Members checked: {verdict}", output, StringComparison.Ordinal);
         Assert.Equal(1, status);
+    }
+
+    /// <summary>
+    /// Four columns, four braces and four beams, of which one is given by its faces alone. Everything passes until a piece is
+    /// missing that is over the limits.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0, 0, 0, true)]
+    [InlineData(40, 20, 3000, 3040, true)] // a bolt hole
+    [InlineData(40, 20, 3000, 3042, false)]
+    [InlineData(0, 150, 2800, 3200, false)] // a window for a duct
+    [InlineData(150, 100, 0, 290, true)] // a cope
+    [InlineData(150, 100, 0, 310, false)]
+    [InlineData(0, 300, 2700, 3300, false)] // two pieces with nothing between them
+    public void Only_a_body_with_all_its_parts_passes(double y, double depth, double from, double to, bool passes) =>
+        Verdict(Table(Blocks.Body(200, Blocks.Ipe300(), new Block(y, depth, from, to))), passes);
+
+    private void Verdict(string building, bool passes)
+    {
+        string file = Path.Combine(folder, "table.ifc"), project = Path.Combine(folder, "table.json");
+        File.WriteAllText(file, building);
+        File.WriteAllText(project, """{ "loads": { "rigidFloors": false } }""");
+        (int status, string output) = Run("check", file, "--project", project);
+        Assert.Contains($"Members checked: {(passes ? "12 passed, 0 failed, 0" : "11 passed, 0 failed, 1")} not fully checked; 0 not checked at all", output, StringComparison.Ordinal);
+        Assert.Equal(passes ? 0 : 1, status);
+    }
+
+    /// <summary>A table of 6 x 6 x 4 m. The body of the first beam is record #200, 6 m long and in millimetres.</summary>
+    private static string Table(string body)
+    {
+        var members = new StringBuilder();
+        int next = 50;
+        foreach ((double x, double y) in new[] { (0.0, 0.0), (6000, 0), (0, 6000), (6000, 6000) })
+        {
+            Add("COLUMN", (x, y, 0), "0.,0.,1.", "1.,0.,0.", "#21");
+        }
+
+        Add("BEAM", (0, 0, 4000), "1.,0.,0.", "0.,1.,0.", "#200");
+        Add("BEAM", (0, 6000, 4000), "1.,0.,0.", "0.,1.,0.", "#22");
+        Add("BEAM", (0, 0, 4000), "0.,1.,0.", "-1.,0.,0.", "#22");
+        Add("BEAM", (6000, 0, 4000), "0.,1.,0.", "-1.,0.,0.", "#22");
+        Add("MEMBER", (0, 0, 0), "6.,0.,4.", "0.,1.,0.", "#23");
+        Add("MEMBER", (0, 6000, 0), "6.,0.,4.", "0.,1.,0.", "#23");
+        Add("MEMBER", (0, 0, 0), "0.,6.,4.", "1.,0.,0.", "#23");
+        Add("MEMBER", (6000, 0, 0), "0.,6.,4.", "1.,0.,0.", "#23");
+        return $"""
+            ISO-10303-21;
+            HEADER;
+            FILE_DESCRIPTION((''),'2;1');
+            FILE_NAME('','',(''),(''),'','','');
+            FILE_SCHEMA(('IFC4'));
+            ENDSEC;
+            DATA;
+            #1=IFCPROJECT('P',$,$,$,$,$,$,(#6),#2);
+            #2=IFCUNITASSIGNMENT((#3,#4));
+            #3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+            #4=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);
+            #6=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#7,$);
+            #7=IFCAXIS2PLACEMENT3D(#8,$,$);
+            #8=IFCCARTESIANPOINT((0.,0.,0.));
+            #9=IFCDIRECTION((0.,0.,1.));
+            #10=IFCMATERIAL('S355',$,'Steel');
+            #11=IFCRELASSOCIATESMATERIAL('M',$,$,$,({string.Join(',', Enumerable.Range(0, 12).Select(i => $"#{50 + 10 * i}"))}),#10);
+            #21=IFCEXTRUDEDAREASOLID(#31,$,#9,4000.);
+            #22=IFCEXTRUDEDAREASOLID(#32,$,#9,6000.);
+            #23=IFCEXTRUDEDAREASOLID(#33,$,#9,7211.102550927979);
+            #31=IFCISHAPEPROFILEDEF(.AREA.,'HEB200',$,200.,200.,9.,15.,18.,$,$);
+            #32=IFCISHAPEPROFILEDEF(.AREA.,'IPE300',$,150.,300.,7.1,10.7,15.,$,$);
+            #33=IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,'CHS114.3x5',$,57.15,5.);
+            {members}{body}
+            ENDSEC;
+            END-ISO-10303-21;
+            """;
+
+        void Add(string type, (double X, double Y, double Z) at, string along, string across, string solid)
+        {
+            members.AppendLine(CultureInfo.InvariantCulture, $"""
+                #{next}=IFC{type}('E{next}',$,'E{next}',$,$,#{next + 1},#{next + 2},$,$);
+                #{next + 1}=IFCLOCALPLACEMENT($,#{next + 3});
+                #{next + 2}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{next + 4}));
+                #{next + 3}=IFCAXIS2PLACEMENT3D(#{next + 5},#{next + 6},#{next + 7});
+                #{next + 4}=IFCSHAPEREPRESENTATION(#6,'Body','SweptSolid',({solid}));
+                #{next + 5}=IFCCARTESIANPOINT(({at.X:0.0},{at.Y:0.0},{at.Z:0.0}));
+                #{next + 6}=IFCDIRECTION(({along}));
+                #{next + 7}=IFCDIRECTION(({across}));
+                """);
+            next += 10;
+        }
     }
 
     /// <summary>What nobody foresaw is told apart from a building that failed and from input that was refused.</summary>

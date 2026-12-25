@@ -18,15 +18,18 @@ internal sealed class IfcData
     /// <summary>The smallest thickness or length that is taken seriously, in metres.</summary>
     private const double Smallest = 1e-6;
 
+    private const long WorkPerRecord = 1_000;
+
     private readonly Dictionary<(string Reader, long Id), Remembered> memory = [];
     private readonly HashSet<(string Reader, long Id)> open = [];
+    private readonly HashSet<long> counted = [];
     private long budget;
 
     public IfcData(StepFile file)
     {
         File = file;
         // Small files can describe endless work, by parts that repeat each other. Honest ones need far less than this.
-        budget = 20_000_000 + 1_000L * file.Records.Count;
+        budget = 20_000_000 + WorkPerRecord * file.Records.Count;
     }
 
     public StepFile File { get; }
@@ -47,6 +50,15 @@ internal sealed class IfcData
             throw new Unreadable(
                 "too-complex",
                 "the file describes far more geometry than its size justifies; reading of shapes was stopped");
+        }
+    }
+
+    /// <summary>Counts what one record lists as if each item were a record of its own, as it is in other kinds of shapes.</summary>
+    public void Count(StepRecord record, int items)
+    {
+        if (counted.Add(record.Id))
+        {
+            budget += WorkPerRecord * items;
         }
     }
 

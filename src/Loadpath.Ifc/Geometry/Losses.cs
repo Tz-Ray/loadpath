@@ -65,7 +65,8 @@ internal static class Losses
     /// <param name="flangesCount">Whether flanges that are cut off at an end count as lost area.</param>
     public static Loss Of(Straight member, bool flangesCount, Action<long> spend)
     {
-        if (member.Cuts.Count == 0 || ShapeOutline.Of(member.Shape) is not Outline outline)
+        if (member.Cuts.Count == 0 || ShapeOutline.Of(member.Shape) is not Outline whole
+            || ShapeOutline.Of(WithoutFillets(member.Shape)) is not Outline outline)
         {
             return default;
         }
@@ -74,7 +75,7 @@ internal static class Losses
         Vec3 side = member.Up.Cross(axis).Normalized();
         Vec3 up = axis.Cross(side);
         List<P2> corners = [.. member.Cuts.SelectMany(c => c.Cut.Corners).Select(p => p - member.Start)
-            .Select(p => new P2(p.Dot(side), p.Dot(up)) + outline.Centroid)];
+            .Select(p => new P2(p.Dot(side), p.Dot(up)) + whole.Centroid)];
         double[] acrossBorders = Borders(corners.Select(p => p.X)), heightBorders = Borders(corners.Select(p => p.Y));
         List<(P2 At, double Weight)> cells = Cells(outline, acrossBorders, heightBorders, spend);
         List<(P2 At, double Weight)> points = Web(member.Shape, heightBorders);
@@ -85,7 +86,7 @@ internal static class Losses
         bool copes = points.Count > 0 && !flangesCount;
         List<Gap> all = [.. area.Gaps, .. web.Gaps];
         return new Loss(
-            Most(web.Gaps), Most(area.Gaps.Where(gap => gap.IsHole || !copes)),
+            web.Absent + Most(web.Gaps), area.Absent + Most(area.Gaps.Where(gap => gap.IsHole || !copes)),
             all.Where(gap => gap.IsHole).Select(gap => gap.To - gap.From).DefaultIfEmpty(0).Max(),
             all.Where(gap => !gap.IsHole).Select(gap => gap.To - gap.From).Append(area.Slant > Slack ? area.Slant : 0).Max(),
             Math.Max(outline.Size.X, outline.Size.Y),
@@ -93,19 +94,29 @@ internal static class Losses
 
         Lines Along(List<(P2 At, double Weight)> places)
         {
+            double absent = 0;
             List<Gap> gaps = [];
             List<(double From, double To)> ranges = [];
             foreach ((P2 at, double weight) in places)
             {
-                Vec3 start = member.Start + (at.X - outline.Centroid.X) * side + (at.Y - outline.Centroid.Y) * up;
+                Vec3 start = member.Start + (at.X - whole.Centroid.X) * side + (at.Y - whole.Centroid.Y) * up;
+                (Cut Cut, (double From, double To)[] Taken)[] cuts =
+                    [.. member.Cuts.Select(c => (c.Cut, c.Cut.Along(start, axis).ToArray()))];
+                if (cuts.Any(c => c.Cut.Outside is not null && c.Taken is [(double.NegativeInfinity, double.PositiveInfinity)]))
+                {
+                    // The body has nothing here from end to end. That is another section, but not a gap in this one.
+                    absent += weight;
+                    continue;
+                }
+
                 (double From, double To) range = Range(start);
                 ranges.Add(range);
-                gaps.AddRange(Gaps(member.Cuts.SelectMany(c => c.Cut.Along(start, axis)), range, weight));
+                gaps.AddRange(Gaps(cuts.SelectMany(c => c.Taken), range, weight));
             }
 
             double slant = ranges.Count == 0 ? 0
                 : Math.Max(ranges.Max(r => r.From) - ranges.Min(r => r.From), ranges.Max(r => r.To) - ranges.Min(r => r.To));
-            return new Lines(gaps, slant);
+            return new Lines(absent, gaps, slant);
         }
 
         // Where a line along the member begins and ends, which differs over the section if an end is cut at a slant.
@@ -152,6 +163,16 @@ internal static class Losses
 
         return most > 1e-9 ? most : 0;
     }
+
+    /// <summary>Many programs do not draw fillets, so a body without them lacks nothing.</summary>
+    private static SectionShape WithoutFillets(SectionShape shape) => shape switch
+    {
+        IShape s => s with { Fillet = 0 },
+        ChannelShape s => s with { Fillet = 0 },
+        AngleShape s => s with { Fillet = 0 },
+        TeeShape s => s with { Fillet = 0 },
+        _ => shape,
+    };
 
     /// <summary>Lines of the section on which something ends. Pieces between them are missing as a whole or not at all.</summary>
     private static double[] Borders(IEnumerable<double> values)
@@ -243,8 +264,9 @@ internal static class Losses
     }
 
     /// <summary>What was found along lines through the section.</summary>
+    /// <param name="Absent">Share of the lines on which the body has nothing at all.</param>
     /// <param name="Slant">How much farther one line reaches than another at the same end.</param>
-    private sealed record Lines(List<Gap> Gaps, double Slant);
+    private sealed record Lines(double Absent, List<Gap> Gaps, double Slant);
 
     /// <summary>A stretch of a line along the member where there is no material.</summary>
     private readonly record struct Gap(double From, double To, double Weight, bool AtStart, bool AtEnd)

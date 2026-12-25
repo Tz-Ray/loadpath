@@ -456,7 +456,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
     /// <summary>Some programs write even a plain box as faces.</summary>
     private Cut? MeshCut(Mesh mesh)
     {
-        if (MeshFit.Fit(mesh, data.Spend) is not { Prismatic: true, Member: var prism })
+        if (MeshFit.Fit(mesh, data.Spend) is not { Whole: true, Member: var prism })
         {
             return null;
         }
@@ -475,8 +475,17 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
         if (!fit.Prismatic)
         {
             // More material than the envelope holds means that parts overlap, and then their sum says nothing.
-            double material = (MeshVolume.Of(mesh) ?? 0) / member.Length;
+            double material = (fit.Volume ?? 0) / member.Length;
             member = member with { Openwork = material <= 1.001 * member.Area ? Math.Min(material, member.Area) : 0 };
+        }
+        else if (fit.Volume is null)
+        {
+            data.Remarks.Differs(
+                "body-open", "the faces of the body do not close, so what may be missing from it cannot be measured");
+        }
+        else if (fit.Whole && member.Cuts.Count > 0)
+        {
+            data.Remarks.Note("slanted-end", "the body has a slanted end; the member ends where its centre line does");
         }
 
         return new Body(member, () => mesh, false);

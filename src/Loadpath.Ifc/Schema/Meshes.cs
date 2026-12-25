@@ -3,8 +3,11 @@ using Loadpath.Model;
 namespace Loadpath.Ifc;
 
 /// <summary>Reads bodies that are given by their faces: Breps, surface models and tessellations.</summary>
-internal sealed class Meshes(IfcData data, Curves curves)
+internal sealed class Meshes(IfcData data, Placements placements, Curves curves)
 {
+    /// <summary>Corners this close together, in metres, are one when a bent face is seen along its straight lines.</summary>
+    private const double SamePlace = 1e-5;
+
     /// <summary>The mesh of an item, or null if it is not of this kind.</summary>
     public Mesh? Read(StepRecord item) => item.Type switch
     {
@@ -39,7 +42,7 @@ internal sealed class Meshes(IfcData data, Curves curves)
                     .Where(loop => loop.Length >= 3)];
                 if (loops.Count > 0)
                 {
-                    pieces.Add(new Face(loops));
+                    pieces.AddRange(Flat(face!, loops, vertices));
                 }
                 else
                 {
@@ -56,6 +59,72 @@ internal sealed class Meshes(IfcData data, Curves curves)
         }
 
         return new Mesh(vertices, faces);
+    }
+
+    /// <summary>A face as flat ones. Its edges were made of chords already, so a face that is bent one way becomes strips.</summary>
+    private IEnumerable<Face> Flat(StepRecord face, List<int[]> loops, List<Vec3> vertices)
+    {
+        StepRecord? surface = data.Follow(face[1]);
+        if (face.Type is not ("IFCADVANCEDFACE" or "IFCFACESURFACE") || surface?.Type == "IFCPLANE")
+        {
+            return [new Face(loops)];
+        }
+
+        Vec3? straight = surface?.Type switch
+        {
+            "IFCCYLINDRICALSURFACE" => placements.Axes(data.Require(surface, 0)).Z,
+            "IFCSURFACEOFLINEAREXTRUSION" =>
+                placements.OptionalAxes(surface, 1).Direction(IfcData.Direction(data.Require(surface, 2))),
+            _ => null,
+        };
+        data.Spend(loops.Sum(loop => (long)loop.Length));
+        if (straight is Vec3 direction && Strips(loops, vertices, direction) is IReadOnlyList<Face> strips)
+        {
+            return strips;
+        }
+
+        data.Remarks.Differs("curved-face", $"faces on {surface?.Type ?? "an unknown surface"} are taken as flat");
+        return [new Face(loops)];
+    }
+
+    /// <summary>
+    /// The strips of a face that is straight in one direction. Seen along it, each piece of an edge has to have one other piece
+    /// of an edge behind it; if not, the result is null.
+    /// </summary>
+    private static IReadOnlyList<Face>? Strips(List<int[]> loops, List<Vec3> vertices, Vec3 straight)
+    {
+        Affine across = Affine.FromAxes(Vec3.Zero, straight, null);
+        var places = new PointGrid(SamePlace);
+        Dictionary<int, int> place = loops.SelectMany(loop => loop).Distinct()
+            .ToDictionary(i => i, i => places.Add(new P2(vertices[i].Dot(across.X), vertices[i].Dot(across.Y))));
+        Dictionary<(int, int), List<(int From, int To)>> edges = [];
+        foreach (int[] loop in loops)
+        {
+            for (int i = 0, j = loop.Length - 1; i < loop.Length; j = i++)
+            {
+                (int a, int b) = (place[loop[j]], place[loop[i]]);
+                if (a != b)
+                {
+                    (int, int) key = (Math.Min(a, b), Math.Max(a, b));
+                    if (!edges.TryGetValue(key, out List<(int From, int To)>? pair))
+                    {
+                        edges[key] = pair = [];
+                    }
+
+                    pair.Add((loop[j], loop[i]));
+                }
+            }
+        }
+
+        if (edges.Count == 0 || edges.Values.Any(pair => pair.Count != 2))
+        {
+            return null;
+        }
+
+        // The second piece runs back in most files, and is turned round where it does not.
+        return [.. edges.Values.Select(pair => place[pair[0].From] == place[pair[1].To] ? (pair[0], pair[1])
+                : (pair[0], (From: pair[1].To, To: pair[1].From)))
+            .Select(pair => new Face([[pair.Item1.From, pair.Item1.To, pair.Item2.From, pair.Item2.To]]))];
     }
 
     private int[] Loop(StepRecord? bound, List<Vec3> vertices, Dictionary<long, int> numbers)
@@ -119,6 +188,7 @@ internal sealed class Meshes(IfcData data, Curves curves)
     {
         List<Vec3> vertices = Coordinates(set);
         Func<StepValue, int> number = Numbering(set, vertices.Count, 4);
+        data.Count(set, set[3].Items.Count);
         data.Spend(set[3].Items.Count);
         return new Mesh(vertices, [[.. set[3].Items.Select(corners => new Face([[.. corners.Items.Select(number)]]))
             .Where(face => face.Loops[0].Length >= 3)]]);

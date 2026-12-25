@@ -16,6 +16,9 @@ internal static class ViewerData
     /// <summary>How many strength combinations the page gets, or it grows beyond what a browser likes.</summary>
     private const int MostCombinations = 8;
 
+    /// <summary>How many of the worst members always get the combination that governs them.</summary>
+    private const int WorstMembers = 10;
+
     /// <exception cref="UserException">The program was built without the page.</exception>
     public static string Page(StudyResult study)
     {
@@ -111,19 +114,20 @@ internal static class ViewerData
             json.WriteEndObject();
         }
 
-        /// <summary>Load cases, service combinations, and the strength combinations that govern most members.</summary>
+        /// <summary>
+        /// Load cases, service combinations, and the strength combinations that govern the worst members, filled up with those that govern most.
+        /// </summary>
         private AnalysisResult[] Shown(out string? left)
         {
             HashSet<string> strength = [.. study.Model.Combinations.Select(c => c.Name).Where(n => !Study.IsService(n))];
-            string[] governing =
-            [
-                .. study.Checks.Select(c => c.Governing).OfType<Check>().Where(c => strength.Contains(c.Combination)).GroupBy(c => c.Combination)
-                    .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(c => c.Ratio)).Select(g => g.Key),
-            ];
+            Dictionary<string, string> source = study.Runs.ToDictionary(r => r.Id, r => r.Source.Id);
+            Check[] governing = [.. study.Checks.Where(c => c.Governing is not null).OrderByDescending(c => c.Governing!.Ratio).DistinctBy(c => source[c.Member]).Select(c => c.Governing!)];
+            string[] worst = [.. governing.Take(WorstMembers).Select(c => c.Combination).Where(strength.Contains).Distinct()];
+            IEnumerable<string> frequent = governing.Where(c => strength.Contains(c.Combination)).GroupBy(c => c.Combination).OrderByDescending(g => g.Count()).Select(g => g.Key);
             HashSet<string> chosen =
-                [.. governing.Concat(study.Results.Select(r => r.Name).Where(strength.Contains)).Distinct().Take(MostCombinations)];
+                [.. worst.Concat(frequent).Concat(study.Results.Select(r => r.Name).Where(strength.Contains)).Distinct().Take(Math.Max(MostCombinations, worst.Length))];
             int more = study.Results.Count(r => strength.Contains(r.Name)) - chosen.Count;
-            left = more > 0 ? $"The viewer shows the {chosen.Count} strength combinations that govern most members. {more} more were checked." : null;
+            left = more > 0 ? $"The viewer shows {chosen.Count} strength combinations: those that govern the {WorstMembers} worst members, and then those that govern most. {more} more were checked." : null;
             return [.. study.Results.Where(r => !strength.Contains(r.Name) || chosen.Contains(r.Name))];
         }
 

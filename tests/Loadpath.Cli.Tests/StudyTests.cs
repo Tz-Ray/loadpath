@@ -369,6 +369,28 @@ public class StudyTests
         string? Said(string member) => study.Checks.Single(c => c.Member == member).Checks.SingleOrDefault(c => c.Name == "Section as drawn")?.Reason;
     }
 
+    /// <summary>The worst members are looked at first, so the page has the forces behind their checks, however seldom those combinations decide.</summary>
+    [Theory]
+    [InlineData(10, 10)]
+    [InlineData(3, 8)]
+    public void The_page_has_what_decides_for_the_worst_members(int own, int shown)
+    {
+        StudyResult study = Study.Run(House(), Plain);
+        string[] strength = [.. study.Results.Select(r => r.Name).Where(n => !Study.IsService(n) && study.Model.Combinations.Any(c => c.Name == n))];
+        // The ten worst members have combinations of their own. All others share two.
+        string[] order = [.. study.Building.Members.Select(m => m.Id)];
+        Dictionary<string, int> place = study.Runs.ToDictionary(r => r.Id, r => Array.IndexOf(order, r.Source.Id));
+        study = study with { Checks = [.. study.Checks.Select(c => c with { Checks = [.. c.Checks.Select(k => k.Governs ? Set(k, place[c.Member]) : k)] })] };
+        using JsonDocument json = JsonDocument.Parse(ViewerData.Json(study));
+        string[] page = [.. json.RootElement.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("name").GetString()!).Where(strength.Contains)];
+        Assert.Equal(shown, page.Length);
+        Assert.All(strength.Take(own), name => Assert.Contains(name, page));
+        Assert.Equal(own < 8, page.Contains(strength[10]) && page.Contains(strength[11]));
+        Assert.Contains(json.RootElement.GetProperty("notes").EnumerateArray(), n => n.GetString()!.EndsWith($"{strength.Length - shown} more were checked.", StringComparison.Ordinal));
+
+        Check Set(Check check, int i) => check with { Ratio = 0.9 - 0.01 * i, Combination = strength[i < 10 ? i % own : 10 + i % 2] };
+    }
+
     /// <summary>A beam in a rigid floor has no force along its axis in the model. That is not the same as having none.</summary>
     [Fact]
     public void Forces_that_a_rigid_floor_hides_are_not_checked()

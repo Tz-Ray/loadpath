@@ -251,16 +251,14 @@ public class SupportTests
     /// <summary>
     /// The same columns with the strut going on to a braced bay. Its diagonals end where the strut does, so nothing there has to bend.
     /// Two diagonals of 40 cm2 and 4.24 m at 45 degrees: 2 x E A/L cos^2 = 1.9e8 N/m. Needed for P = 2070 kN: 8/3 x P (1/3 + 1/3) for each
-    /// of three columns, 1.1e7 N/m together. ASD asks for 4 instead of 8/3, for smaller forces, and allows Pn/1.67 instead of 0.9 Pn.
+    /// of three columns, 1.1e7 N/m together. ASD allows Pn/1.67 instead of 0.9 Pn. Braces that are only just stiff enough are in the next test.
     /// </summary>
     [Theory]
     [InlineData(DesignMethod.Lrfd, 1)]
     [InlineData(DesignMethod.Asd, 1 / (1.67 * 0.9))]
     public void A_strut_to_a_braced_bay_holds_a_column(DesignMethod method, double allowed)
     {
-        Frame frame = Table(Heb300, 10, [0, 6], 6).Beam("strut", Ipe200, (0, 0, 3), (10, 0, 3)).Column("end", Heb300, 13, 0, 0, 6).Beam("on", Ipe200, (10, 0, 3), (13, 0, 3))
-            .Beam("top", Ipe300, (10, 0, 6), (13, 0, 6)).Brace("low", (10, 0, 0), (13, 0, 3)).Brace("high", (13, 0, 3), (10, 0, 6));
-        StudyResult study = frame.Study(Loaded(roofDead: 48, roofLive: 48) with { Method = method });
+        StudyResult study = Strutted(Tube, method);
         foreach (string column in new[] { "A", "B" })
         {
             Run run = Assert.Single(study.Runs, r => r.Source.Id == column);
@@ -272,6 +270,27 @@ public class SupportTests
             Assert.InRange(buckling[1].Capacity!.Value / allowed, 4200e3, 4260e3);
         }
     }
+
+    /// <summary>
+    /// The same with thin tubes for the two diagonals. ASD asks for 4 instead of 8/3 times what is needed at the least, for smaller forces, so it
+    /// comes to nearly the same area: between 2.8 and 2.9 cm2 in LRFD and between 3.0 and 3.1 cm2 in ASD.
+    /// </summary>
+    [Theory]
+    [InlineData(DesignMethod.Lrfd, 2.7, false)]
+    [InlineData(DesignMethod.Lrfd, 3, true)]
+    [InlineData(DesignMethod.Asd, 1.5, false)]
+    [InlineData(DesignMethod.Asd, 2.9, false)]
+    [InlineData(DesignMethod.Asd, 3.2, true)]
+    public void Braces_have_to_be_stiff_enough_by_either_method(DesignMethod method, double area, bool hold)
+    {
+        StudyResult study = Strutted(new PipeShape(0.1683, 1e-4 * area / (Math.PI * 0.1683)), method);
+        Assert.Equal(hold ? 1 : 0, Assert.Single(study.Runs, r => r.Source.Id == "A").HeldAlongY.Count);
+    }
+
+    private static StudyResult Strutted(SectionShape diagonal, DesignMethod method) =>
+        Table(Heb300, 10, [0, 6], 6).Beam("strut", Ipe200, (0, 0, 3), (10, 0, 3)).Column("end", Heb300, 13, 0, 0, 6).Beam("on", Ipe200, (10, 0, 3), (13, 0, 3))
+            .Beam("top", Ipe300, (10, 0, 6), (13, 0, 6)).Brace("low", (10, 0, 0), (13, 0, 3), diagonal).Brace("high", (13, 0, 3), (10, 0, 6), diagonal)
+            .Study(Loaded(roofDead: 48, roofLive: 48) with { Method = method });
 
     /// <summary>Case f. Two cantilevers of 3 m carry an edge beam at their tips. It lies on them and does not hold them up.</summary>
     [Fact]
@@ -469,6 +488,38 @@ public class SupportTests
         Project project = Loaded(floorDead: 2, floorLive: 2, roofDead: 2, roofLive: 1) with { Joints = new() { BeamToColumn = JointChoice.Rigid } };
         StudyResult study = frame.Study(project with { Loads = project.Loads with { RigidFloors = false } });
         Assert.Equal([8.0, 8.0], study.Runs.Where(r => r.Source.Id == "G04").Select(r => Math.Round(r.Length, 9)));
+    }
+
+    /// <summary>
+    /// A narrow girder runs over a slender column in its middle, pinned to it, and nothing else meets it there. The column stiffens the
+    /// girder against rolling over by its own bending: 2 x 3 E I/(4 m) with I = 1509 cm4 are 4.5e6 N m/rad. By (A-6-11) that has to be 2.4 L M^2/(E Iz)
+    /// at least, with L = 16 m and Iz = 247 cm4, and 1/0.75 times as much in LRFD or 3 times in ASD: enough up to M = 209 or 139 kNm. Over
+    /// its two spans of 8 m it carries 3 m of floor, so M = 3 m x (8 m)^2/8 times the load, 1.4 times as much in LRFD, and a little for the weight.
+    /// </summary>
+    [Theory]
+    [InlineData(DesignMethod.Lrfd, 5.5, 180e3, 209e3, true)]
+    [InlineData(DesignMethod.Lrfd, 7, 209e3, 290e3, false)]
+    [InlineData(DesignMethod.Asd, 5, 110e3, 139e3, true)]
+    [InlineData(DesignMethod.Asd, 6.5, 139e3, 190e3, false)]
+    public void A_column_has_to_be_stiff_enough_to_keep_a_girder_from_rolling_over(DesignMethod method, double load, double above, double below, bool holds)
+    {
+        Frame frame = new();
+        foreach (double y in new[] { 0, 6 })
+        {
+            frame.Column($"L{y}", Heb200, 0, y, 0, 8).Column($"M{y}", Heb140, 8, y, 0, 8).Column($"R{y}", Heb200, 16, y, 0, 8);
+            frame.Beam($"G{y}", new IShape(0.45, 0.1, 0.0094, 0.0146, 0.021), (0, y, 4), (16, y, 4)).Beam($"T{y}", Ipe300, (0, y, 8), (16, y, 8));
+            frame.Brace($"X{y}", (0, y, 0), (8, y, 4)).Brace($"Z{y}", (0, y, 4), (8, y, 8));
+        }
+        foreach (double x in new[] { 0, 16 })
+        {
+            frame.Beam($"S{x}", Ipe300, (x, 0, 4), (x, 6, 4)).Beam($"U{x}", Ipe300, (x, 0, 8), (x, 6, 8)).Brace($"Y{x}", (x, 0, 0), (x, 6, 4)).Brace($"V{x}", (x, 0, 4), (x, 6, 8));
+        }
+        frame.Beam("U8", Ipe300, (8, 0, 8), (8, 6, 8)).Brace("Y8", (8, 0, 0), (8, 6, 8));
+        Project project = Loaded(floorDead: load / 2, floorLive: load / 2) with { Method = method, Joints = new() { BeamToColumn = JointChoice.Pinned }, Design = new() { FloorsHoldBeams = false } };
+        StudyResult study = frame.Study(project with { Loads = project.Loads with { RigidFloors = false } });
+        string[] girder = [.. study.Model.Members.Where(m => m.Source == "G0").Select(m => m.Id)];
+        Assert.InRange(study.Results.Where(r => r.SecondOrder).Max(r => girder.Max(g => r.Members[g].Stations.Max(s => Math.Abs(s.Forces.My)))), above, below);
+        Assert.Equal(holds ? [8.0, 8.0] : [16.0], study.Runs.Where(r => r.Source.Id == "G0").Select(r => Math.Round(r.Length, 9)));
     }
 
     /// <summary>

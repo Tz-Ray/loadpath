@@ -90,6 +90,7 @@ public class LoadingTests
         Assert.Equal(
             ["1.4D", "1.2D + 1.6L + 0.5Lr", "1.2D + L + 1.6Lr", "1.2D + 1.6Lr + 0.5WX", "1.2D + 1.6Lr - 0.5WX", "1.2D + L + 0.5Lr + WX", "1.2D + L + 0.5Lr - WX", "0.9D + WX", "0.9D - WX"],
             Names(Design.Lrfd, "D", "L", "Lr", "WX"));
+        Assert.Equal(["1.4D", "1.2D + 1.6L", "1.2D + L", "1.2D + L + EX", "1.2D + L - EX", "0.9D + EX", "0.9D - EX"], Names(Design.Lrfd, "D", "L", "EX"));
         Assert.Equal(["D", "D + L", "D + 0.75L", "D + 0.7EY", "D - 0.7EY", "D + 0.75L + 0.525EY", "D + 0.75L - 0.525EY", "0.6D + 0.7EY", "0.6D - 0.7EY"], Names(Design.Asd, "D", "L", "EY"));
     }
 

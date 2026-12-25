@@ -370,6 +370,18 @@ public class StudyTests
         string? Said(string member) => study.Checks.Single(c => c.Member == member).Checks.SingleOrDefault(c => c.Name == "Section as drawn")?.Reason;
     }
 
+    /// <summary>The net area of a project goes into the check for rupture: 0.75 Fu Ae by D2, and Pn/2 in ASD.</summary>
+    [Theory]
+    [InlineData(DesignMethod.Lrfd, 0.6, 0.75)]
+    [InlineData(DesignMethod.Asd, 0.8, 0.5)]
+    public void Ties_break_at_their_net_area(DesignMethod method, double part, double safety)
+    {
+        StudyResult study = Study.Run(House(), Plain with { Method = method, Design = new() { NetAreaRatio = part } });
+        Check[] rupture = [.. study.Checks.SelectMany(c => c.Checks).Where(c => c.Name == "Rupture in tension" && c.Capacity is not null)];
+        Assert.NotEmpty(rupture);
+        Assert.All(rupture, c => Near(safety * 490e6 * part * Sections.Of("", Tube).Area, c.Capacity!.Value, 1e-9));
+    }
+
     /// <summary>The worst members are looked at first, so the page has the forces behind their checks, however seldom those combinations decide.</summary>
     [Theory]
     [InlineData(10, 10)]

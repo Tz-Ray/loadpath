@@ -140,11 +140,17 @@ public class OpenworkTests
         IsTheLattice(Read(Faces(Lattice, turned: _ => false) + Material).Member);
     }
 
-    [Fact]
-    public void A_profile_in_the_material_with_as_much_steel_takes_over()
+    /// <summary>What is missing from that profile is then measured, as it is for cuts.</summary>
+    [Theory]
+    [InlineData(0.1, true)]
+    [InlineData(0.12, false)]
+    public void A_profile_in_the_material_with_as_much_steel_takes_over(double notch, bool small)
     {
-        // A bar of 100 x 100, 4 m long, from which one corner of 20 x 20 x 200 is missing: 2 % less than a full bar.
-        Box[] notched = [new(0, 0, 0, 3.8, 0.1, 0.1), new(3.8, 0, 0, 0.2, 0.1, 0.08), new(3.8, 0, 0.08, 0.2, 0.08, 0.02)];
+        // A bar of 100 x 100, 4 m long, from which one corner of 20 x 20 is missing at the end: 1 % less than a full bar.
+        Box[] notched =
+        [
+            new(0, 0, 0, 4 - notch, 0.1, 0.1), new(4 - notch, 0, 0, notch, 0.1, 0.08), new(4 - notch, 0, 0.08, notch, 0.08, 0.02),
+        ];
         string body = Faces(notched, turned: _ => false);
         const string Material = """
             #60=IFCMATERIALPROFILE($,$,$,#64,$,$);
@@ -153,8 +159,9 @@ public class OpenworkTests
             #64=IFCRECTANGLEPROFILEDEF(.AREA.,'solid',$,0.1,0.1);
             """;
 
-        Assert.Equal(0.01 - 0.0004 * 0.2 / 4, Read(body).Member.OpenworkArea!.Value, 1e-9);
+        Assert.Equal(0.01 - 0.0004 * notch / 4, Read(body).Member.OpenworkArea!.Value, 1e-9);
         PhysicalMember member = Ifc.One(Ifc.File(Ifc.Element(body + Material, "IFCBEAM"), Ifc.Metres)).Member;
         Assert.Equal((new RectangleShape(0.1, 0.1), null), (member.Shape, member.OpenworkArea));
+        Assert.Equal(small, member.NotAsDrawn is null);
     }
 }

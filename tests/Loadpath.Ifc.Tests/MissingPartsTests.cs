@@ -10,6 +10,16 @@ namespace Loadpath.Ifc.Tests;
 /// </summary>
 public class MissingPartsTests
 {
+    private const string Ipe300 = "IFCISHAPEPROFILEDEF(.AREA.,'IPE300',$,150.,300.,7.1,10.7,15.,$,$)";
+
+    /// <summary>The profile of the material.</summary>
+    private static string Stated(string profile) => $"""
+        #9060=IFCMATERIALPROFILE($,$,$,#9064,$,$);
+        #9061=IFCMATERIALPROFILESET($,$,(#9060),$);
+        #9063=IFCRELASSOCIATESMATERIAL('R',$,$,$,(#20),#9061);
+        #9064={profile};
+        """;
+
     private static (PhysicalMember Member, IReadOnlyList<Finding> Findings) Read(string body, string type = "IFCBEAM") => Ifc.One(Ifc.File(
         Ifc.Element(body + "#9090=IFCLOCALPLACEMENT($,#9091);#9091=IFCAXIS2PLACEMENT3D(#5,#7,#8);", type,
             placement: type == "IFCBEAM" ? "#9090" : "#10")));
@@ -82,5 +92,43 @@ public class MissingPartsTests
         (PhysicalMember member, IReadOnlyList<Finding> findings) = Read(open);
         Assert.Contains(findings, f => f.Code == "body-open" && f.Severity == Severity.Warning);
         Assert.Contains("do not close", member.NotAsDrawn, StringComparison.Ordinal);
+    }
+
+    /// <summary>With a stiffener the body fits into no section, and only the profile in the material says what it is.</summary>
+    [Theory]
+    [InlineData(20, 40, true)]
+    [InlineData(150, 400, false)]
+    public void A_profile_in_the_material_does_not_hide_an_opening(double depth, double length, bool small)
+    {
+        Block[] stiffened = [.. Blocks.Ipe300(), new(0, 278.6, 1000, 1010, 60, 33.55)];
+        string body = Blocks.Body(30, stiffened, new Block(40, depth, 3000, 3000 + length));
+        Assert.NotNull(Read(body).Member.OpenworkArea);
+
+        PhysicalMember beam = Read(body + Stated(Ipe300)).Member;
+        Assert.Equal((new IShape(0.3, 0.15, 0.0071, 0.0107, 0.015), null), (beam.Shape, beam.OpenworkArea));
+        Assert.Equal(small, beam.NotAsDrawn is null);
+    }
+
+    /// <summary>The depth of the section shrinks from 300 mm. The profile in the material is the one at the start.</summary>
+    [Theory]
+    [InlineData(299.9, true)]
+    [InlineData(260, false)] // the area is still within 5 % of that of the profile
+    public void A_profile_in_the_material_does_not_hide_a_taper(double last, bool small)
+    {
+        PhysicalMember beam = Tapered(last);
+        Assert.Equal(small, beam.NotAsDrawn is null);
+        Assert.Null(beam.OpenworkArea);
+        Assert.Equal(new IShape(0.3, 0.15, 0.0071, 0.0107, 0.015), beam.Shape);
+
+        // Half as deep at the end it holds so much less that the profile is not believed, and a mere envelope is not checked.
+        Assert.NotNull(Tapered(150).OpenworkArea);
+    }
+
+    private static PhysicalMember Tapered(double last)
+    {
+        // Every point beyond the middle of the depth moves in.
+        string body = Regex.Replace(Blocks.Body(30, Blocks.Ipe300()), @"\((-?[\d.]+),(-?)(150\.0|139\.3),6000\.0\)", match =>
+            $"({match.Groups[1].Value},{match.Groups[2].Value}{Ifc.Number(double.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture) - (300 - last) / 2)},6000.0)");
+        return Read(body + Stated(Ipe300)).Member;
     }
 }

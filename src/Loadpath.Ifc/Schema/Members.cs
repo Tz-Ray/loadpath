@@ -203,8 +203,9 @@ internal sealed class Members
     }
 
     /// <summary>
-    /// Checks the body against the profile given with the material. Where the body was only measured, a matching profile knows
-    /// the dimensions better, fillets above all; an envelope only gives way to a profile with about as much material.
+    /// Checks the body against the profile given with the material. Where the body was only measured, a profile that matches in
+    /// size and area knows the dimensions better, fillets above all. That includes a body that is not the same all along, where
+    /// what is missing from the profile is measured afterwards, as it is for openings.
     /// </summary>
     private Straight Compared(Body body, Profile stated)
     {
@@ -216,7 +217,10 @@ internal sealed class Members
         bool same = Close(depth, statedDepth) && Close(width, statedWidth);
         bool turned = Close(depth, statedWidth) && Close(width, statedDepth);
         double area = stated.Outline.Area;
-        bool filled = member.Openwork is not double openwork || Math.Abs(openwork - area) < 0.2 * area;
+        // A drawing without fillets lacks up to 8 % of the area, and stiffeners add to it. More than that is another section.
+        double drawn = member.Openwork ?? member.Area;
+        bool filled = body.Exact || (drawn > 0.9 * area && drawn < 1.2 * area
+            && (member.Shape is OutlineShape || member.Shape.GetType() == shape.GetType()));
         if ((!same && !turned) || !filled)
         {
             data.Remarks.Warn(

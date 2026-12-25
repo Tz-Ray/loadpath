@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Loadpath.Frames;
 using Loadpath.Joining;
 using Loadpath.Model;
 using Loadpath.Steel;
@@ -389,6 +390,38 @@ public class StudyTests
         Assert.Contains(json.RootElement.GetProperty("notes").EnumerateArray(), n => n.GetString()!.EndsWith($"{strength.Length - shown} more were checked.", StringComparison.Ordinal));
 
         Check Set(Check check, int i) => check with { Ratio = 0.9 - 0.01 * i, Combination = strength[i < 10 ? i % own : 10 + i % 2] };
+    }
+
+    /// <summary>Notional loads and the live load of the roof can bring a frame closer to buckling than the heaviest combination does.</summary>
+    [Fact]
+    public void The_frame_buckles_first_under_the_combination_that_is_named()
+    {
+        const int Storeys = 4;
+        List<PhysicalMember> members = [];
+        foreach ((double x, double y) in new[] { (0.0, 0.0), (Bay, 0), (Bay, Bay), (0, Bay) })
+        {
+            members.Add(Of($"C{x}{y}", MemberRole.Column, Heavy, new(x, y, 0), new(x, y, Storeys * Height)));
+        }
+        for (int floor = 1; floor <= Storeys; floor++)
+        {
+            foreach (double at in new[] { 0, Bay })
+            {
+                members.Add(Of($"X{at}/{floor}", MemberRole.Beam, Deep, new(0, at, floor * Height), new(Bay, at, floor * Height)));
+                members.Add(Of($"Y{at}/{floor}", MemberRole.Beam, Deep, new(at, 0, floor * Height), new(at, Bay, floor * Height)));
+            }
+        }
+        StudyResult study = Study.Run(new("tower.ifc", "IFC4", members, members.Count, []), new()
+        {
+            Loads = new() { FloorDeadKPa = 3, FloorLiveKPa = 5, RoofDeadKPa = 1, RoofLiveKPa = 1, WindKPa = 0.5 },
+            Joints = new() { BeamToColumn = JointChoice.Rigid, ColumnBase = JointChoice.Rigid },
+        });
+        FrameAnalysis frame = new(study.Model);
+        Dictionary<string, double> factors = study.Model.Combinations.Where(c => !Study.IsService(c.Name)).ToDictionary(c => c.Name, c => frame.Buckling(c, 1)[0].Factor);
+        Near(factors.Values.Min(), factors[study.BucklingUnder], 1e-6);
+        Near(factors.Values.Min(), study.Buckling[0].Factor, 1e-6);
+
+        static PhysicalMember Of(string id, MemberRole role, SectionShape shape, Vec3 from, Vec3 to) =>
+            new(id, id, role, from, to, role == MemberRole.Beam ? Vec3.UnitZ : Vec3.UnitY, shape, "S355", null, null, null, []);
     }
 
     /// <summary>A beam in a rigid floor has no force along its axis in the model. That is not the same as having none.</summary>

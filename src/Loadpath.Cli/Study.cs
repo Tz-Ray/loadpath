@@ -133,11 +133,10 @@ internal sealed class Study
         List<MemberCheck> checks = Check(model, runs, results, second);
         Step($"{checks.Count} members checked");
 
-        Combination heaviest = Heaviest(model);
         Dictionary<string, double> weight = new() { ["D"] = 1 };
         IReadOnlyList<VibrationMode> vibration = Try(() => stiff.Vibration(6, weight), "vibration");
         VibrationMode? sway = Try(() => stiff.Sway(SwayModes, weight), "sway").FirstOrDefault(m => Math.Max(m.MassShare.X, m.MassShare.Y) >= RealShare);
-        IReadOnlyList<BucklingMode> buckling = Try(() => stiff.Buckling(heaviest, 3), "buckling");
+        (string bucklingUnder, IReadOnlyList<BucklingMode> buckling) = FirstToBuckle(stiff, strength);
         Step("vibration and buckling");
 
         notes.AddRange(loaded.Notes);
@@ -145,7 +144,7 @@ internal sealed class Study
         findings.AddRange(loaded.Findings);
         return new(
             project.Title ?? Path.GetFileNameWithoutExtension(building.Source), building, joined, model, loaded.Levels, results, runs, checks, vibration,
-            buckling, heaviest.Name, unstable, notes, findings)
+            buckling, bucklingUnder, unstable, notes, findings)
         {
             Sway = sway,
         };
@@ -369,8 +368,37 @@ internal sealed class Study
         }
     }
 
-    private static Combination Heaviest(AnalysisModel model) => model.Combinations.Where(c => !IsService(c.Name))
-        .MaxBy(c => c.Factors.Where(f => f.Key is "D" or "L" or "Lr").Sum(f => f.Value))!;
+    /// <summary>The strength combination that needs the least to make the frame buckle, with the shapes.</summary>
+    private (string Combination, IReadOnlyList<BucklingMode> Modes) FirstToBuckle(FrameAnalysis analysis, Combination[] strength)
+    {
+        (string worst, IReadOnlyList<BucklingMode> modes) = (strength[0].Name, []);
+        string? failure = null;
+        // To count the modes below a factor is far quicker than to find them. The likeliest combination comes first, so that few have to be searched.
+        foreach (Combination c in strength.OrderByDescending(c => c.Factors.Where(f => f.Key is "D" or "L" or "Lr").Sum(f => f.Value)))
+        {
+            try
+            {
+                if (modes.Count > 0 && analysis.BucklingModesBelow(c, (1 - 1e-6) * modes[0].Factor) == 0)
+                {
+                    continue;
+                }
+                IReadOnlyList<BucklingMode> found = analysis.Buckling(c, 3);
+                if (found.Count > 0 && (modes.Count == 0 || found[0].Factor < modes[0].Factor))
+                {
+                    (worst, modes) = (c.Name, found);
+                }
+            }
+            catch (FrameException e)
+            {
+                failure ??= $"{c.Name}: {e.Message}";
+            }
+        }
+        if (failure is not null)
+        {
+            findings.Add(new(Severity.Warning, "no-modes", "", $"The buckling modes could not be found for every combination, among them {failure}."));
+        }
+        return (worst, modes);
+    }
 
     private LoadedFrame Load(AnalysisModel frame)
     {

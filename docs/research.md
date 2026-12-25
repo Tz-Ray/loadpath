@@ -316,7 +316,7 @@ A 3-D frame buckling problem with full data and a published number was **not fou
 
 ## 2. Sample IFC files
 
-None were downloaded or opened, so contents are as described by the source. Attribution is required for CC BY 4.0.
+`scripts/fetch-samples.sh` downloads the files of 2.1. Those of 2.2 were not opened, so their contents are as described by the source. Attribution is required for CC BY 4.0.
 
 ### 2.1 Usable
 
@@ -327,9 +327,9 @@ None were downloaded or opened, so contents are as described by the source. Attr
 | Building-Structural.ifc | 185,139 | IFC4.3 ADD2 | same | same (R) |
 | Clinic_Structural.ifc | 19,058,175 | IFC2x3 | CC BY 4.0 | [Medical-Dental Clinic](https://github.com/buildingsmart-community/Community-Sample-Test-Files) ([licence note](https://raw.githubusercontent.com/buildingsmart-community/Community-Sample-Test-Files/main/IFC%202.3.0.1%20(IFC%202x3)/Medical-Dental%20Clinic/README.md)); needs Git LFS (R) |
 | beam-varying-cardinal-points, beam-varying-profiles, beam-varying-extrusion-paths, beam-extruded-solid, column-extruded-solid, structural-curve-member | ? | IFC4 | CC BY 4.0 per repository README | same repository, `IFC 4.0.2.1 (IFC 4)/ISO Spec archive` (R) |
-| TallBuilding.ifc, LargeBuilding.ifc, AdvancedProject.ifc | 616,509; 1,292,595; 44,337,371 | ? | [MIT](https://raw.githubusercontent.com/andrewisen/bim-whale-ifc-samples/main/LICENSE) | [bim-whale-ifc-samples](https://github.com/andrewisen/bim-whale-ifc-samples) (R); dummy data, structural content unknown |
+| TallBuilding.ifc, LargeBuilding.ifc, AdvancedProject.ifc | 616,509; 1,292,595; 44,337,371 | ? | [MIT](https://raw.githubusercontent.com/andrewisen/bim-whale-ifc-samples/main/LICENSE) | [bim-whale-ifc-samples](https://github.com/andrewisen/bim-whale-ifc-samples) (R); dummy data. The first two have no beams or columns that the reader finds |
 
-Start with the three Building-Structural files (one building, three schemas), then the cardinal-point file, then the clinic. Whether the clinic model has a steel frame is ?.
+Start with the three Building-Structural files (one building, three schemas), then the cardinal-point file, then the clinic. The clinic has a steel frame: 933 members, of which 461 are lattice joists that are given only as a surface.
 
 ### 2.2 Interesting, but licence unclear or restrictive
 
@@ -553,7 +553,6 @@ name the edition, so the older and lower values are used, which are also those o
 - Open the 22-frame dataset (V12), and confirm geometry and result columns.
 - Find a 3-D frame buckling problem with published numbers. Teh (2004), "Beam element verification for 3D elastic steel frame analysis", is the likely source; the [repository copy](https://ro.uow.edu.au/engpapers/637) refused access.
 - Confirm dimensions of FV2 on a page that states them in full.
-- Inspect the sample IFC files for real frame content.
 - Ask for a licence on IfcOpenShell/analysis-models.
 - Read the licence shipped with the current AISC shapes database.
 - Review changes between AISC 360-16 and 360-22.

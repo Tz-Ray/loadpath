@@ -176,7 +176,8 @@ internal enum MaterialKind
 /// <param name="Match">A part of the material's name in the building file. Capitals do not matter.</param>
 internal sealed record ProjectMaterial(string Match)
 {
-    public MaterialKind Kind { get; init; }
+    /// <summary>Null to go by the name in the building file.</summary>
+    public MaterialKind? Kind { get; init; }
 
     public double? FyMPa { get; init; }
 

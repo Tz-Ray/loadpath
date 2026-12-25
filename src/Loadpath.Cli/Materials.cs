@@ -106,10 +106,11 @@ internal sealed partial class Materials(IReadOnlyList<ProjectMaterial> rules)
                 return Within(standard, rest);
             }
         }
-        if (Stated().Match(name) is { Success: true } match)
+        // Where a name gives the tensile strength as well, the lower one is where it yields.
+        double[] stated = [.. Stated().Matches(name).Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).Distinct().Order()];
+        if (stated is [double lowest, .. double[] others])
         {
-            double fy = double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
-            return (fy, fy switch { 345 => 450, 250 => 400, _ => 0 }, null);
+            return (lowest, lowest switch { 345 => 450, 250 => 400, _ => 0 }, others.Length == 0 ? null : "steel of the lowest strength it names");
         }
         return (235, 360, "S235, the weakest common grade");
 

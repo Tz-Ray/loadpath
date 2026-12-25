@@ -89,4 +89,6 @@ even that is not enough, it adds an imaginary prop, tells you the force in it, a
 which: `A572 Gr. 50`, `A913 Grade 65`, `A500 Grade B`, `A53 Grade B`. For A500 it also matters whether a tube is round. Where the name
 leaves room, as `A572` alone does, the weakest grade that fits is taken, with a warning; a name that says nothing is taken as S235, the
 weakest common grade. `init` leaves `fyMPa` out for these, and says so. Members of concrete and timber carry load, but are not
-checked, so a building with some of them is never counted as passed.
+checked, so a building with some of them is never counted as passed. A rule under `materials` that leaves out `kind` goes by the name,
+too: one that gives only the stiffness of "concrete" does not make steel of it. Where a name gives two strengths, the lower one is taken
+as the yield strength, with a warning.

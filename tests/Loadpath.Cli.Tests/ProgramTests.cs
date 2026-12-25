@@ -144,6 +144,46 @@ public sealed class ProgramTests : IDisposable
         Assert.Equal((300e6, 205e9, false), (m.Material.Fy, m.Material.E, m.Guessed));
     }
 
+    /// <summary>A rule that states something else about concrete does not make steel of it.</summary>
+    [Fact]
+    public void A_rule_without_a_kind_goes_by_the_name()
+    {
+        Project project = Project.Parse("""
+            {
+              "materials": [
+                { "match": "concrete", "stiffnessGPa": 30 }, { "match": "GL24", "densityKgPerM3": 420 },
+                { "match": "glued", "kind": "timber" }, { "match": "beam", "fyMPa": 275 }
+              ]
+            }
+            """);
+        Material concrete = Of("Concrete C30/37", MaterialKind.Concrete), timber = Of("GL24h", MaterialKind.Timber);
+        Assert.Equal((30e9, 2400, 0), (concrete.E, concrete.Density, concrete.Fy));
+        Assert.Equal((11e9, 420, 0), (timber.E, timber.Density, timber.Fy));
+        Assert.Equal(11e9, Of("Glued laminated", MaterialKind.Timber).E);
+        Assert.Equal((200e9, 275e6), (Of("beam", MaterialKind.Steel).E, Of("beam", MaterialKind.Steel).Fy));
+        Assert.Equal(project.Write(), Project.Parse(project.Write()).Write());
+
+        Material Of(string name, MaterialKind kind)
+        {
+            MaterialChoice choice = new Materials(project.Materials).Of(name, Ipe);
+            Assert.Equal(kind, choice.Kind);
+            return choice.Material;
+        }
+    }
+
+    /// <summary>Of two strengths in a name the lower one is where the steel yields, in whatever order they come. What was made of it is told.</summary>
+    [Theory]
+    [InlineData("Steel Fu 450 MPa, Fy 345 MPa", 345, 450, true)]
+    [InlineData("Fy 345 MPa / Fu 450 MPa", 345, 450, true)]
+    [InlineData("Steel 490 N/mm2 355 N/mm2", 355, 0, true)]
+    [InlineData("Steel 355 MPa (355 N/mm2)", 355, 0, false)]
+    [InlineData("S355JR 470 MPa", 355, 490, false)]
+    public void Names_with_two_strengths(string name, double fy, double fu, bool guessed)
+    {
+        MaterialChoice choice = new Materials([]).Of(name, Ipe);
+        Assert.Equal((fy * 1e6, fu * 1e6, guessed), (choice.Material.Fy, choice.Material.Fu, choice.Guessed));
+    }
+
     [Theory]
     [InlineData("Metal - Steel - 345 MPa", "Steel", 345, 450)]
     [InlineData("ASTM A992", "Steel", 345, 450)]

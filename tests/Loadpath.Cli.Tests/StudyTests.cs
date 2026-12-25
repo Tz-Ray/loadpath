@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Loadpath.Frames;
 using Loadpath.Joining;
@@ -110,7 +111,11 @@ public class StudyTests
         StudyResult study = Study.Run(House(braced: false), Plain);
         Assert.Contains(study.Findings, f => f.Code == "joints-made-rigid");
         Assert.DoesNotContain(study.Findings, f => f.Code is "prop" or "mechanism");
-        Assert.Contains(study.Joined.Decisions, d => d.Fixity == Fixity.Rigid && d.Explanation.EndsWith("because the frame would be loose otherwise.", StringComparison.Ordinal));
+        int rigid = study.Joined.Decisions.Count(d => d.Fixity == Fixity.Rigid && d.Explanation.EndsWith("because the frame would be loose otherwise.", StringComparison.Ordinal));
+        // Each finding has the number of one kind of joint. The summary adds them up, for it prints only the first.
+        Assert.Equal(rigid, study.Findings.Where(f => f.Code == "joints-made-rigid").Sum(f => int.Parse(f.Message.Split(' ')[0], CultureInfo.InvariantCulture)));
+        Assert.Contains($"{rigid} joints are taken as rigid", Summed(study), StringComparison.Ordinal);
+        Assert.DoesNotContain("taken as rigid, because", Summed(Study.Run(House(), Plain)), StringComparison.Ordinal);
         // What the project states is never changed. Then only imaginary props are left.
         StudyResult propped = Study.Run(House(braced: false), Plain with { Joints = new() { BeamToColumn = JointChoice.Pinned, BeamToBeam = JointChoice.Pinned, ColumnBase = JointChoice.Pinned } });
         Assert.DoesNotContain(propped.Findings, f => f.Code == "joints-made-rigid");

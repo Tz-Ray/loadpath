@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Give it a building as a 3-D model file. It finds out how the steel frame holds together, analyses it, checks every member, and shows how it got there.">
+<meta name="description" content="Give it a building as a 3-D model file. It finds out how the steel frame holds together, analyses it, checks the steel members, says which ones it could not check, and shows how it got there.">
 <title>loadpath: from a building file to a checked steel frame</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 15V3h12v12M2 14 14 3' fill='none' stroke='%232f5f9e' stroke-width='2'/%3E%3C/svg%3E">
 <style>
@@ -34,14 +34,14 @@ footer p { max-width: 90ch; margin-top: 6px; }
 <body>
 <header>
   <h1>loadpath</h1>
-  <p class="lead">Give it a building as a 3-D model file. It works out which beam rests on which column, analyses the steel frame, checks every member, and shows how it got there.</p>
+  <p class="lead">Give it a building as a 3-D model file. It works out which beam rests on which column, analyses the steel frame, checks its members, says which ones it could not check, and shows how it got there.</p>
 </header>
 <main>
   <article>
     <a href="clinic.html"><img src="clinic.png" width="1440" height="900" alt="The steel frame of a clinic in 3-D, every member coloured by how much of its strength is used"></a>
     <div>
       <h2>A clinic of 933 members</h2>
-      <p>Others drew it in Revit, without loads, supports or a word on which joints are stiff. Loadpath left out two that are drawn twice, joined all 1,862 ends of the others by itself, and found 77 members that fail under the loads it assumes.</p>
+      <p>Others drew it in Revit, without loads, supports or a word on which joints are stiff. Loadpath left out two that are drawn twice, joined all 1,862 ends of the others by itself, and checked them under loads that it assumes. 295 members pass, 77 fail and 62 are only partly checked. 497, most of them lattice joists, are not checked at all.</p>
       <p class="open"><a href="clinic.html">Open it in 3-D</a> <a href="clinic.xlsx">Excel report, 2 MB</a></p>
       <p><small>The page is large and takes a moment to open.</small></p>
     </div>
@@ -59,7 +59,7 @@ footer p { max-width: 90ch; margin-top: 6px; }
     <ul>
       <li><b>Joints:</b> click the end of a beam. It says what the end was joined to, by which rule, and what came second.</li>
       <li><b>Forces</b> and <b>Deflection:</b> pick one of the load combinations and see the frame bend.</li>
-      <li><b>Findings:</b> everything that was assumed, left out or not checked. It is a long list, on purpose.</li>
+      <li><b>Findings:</b> what was left out, guessed or could not be placed. It is a long list, on purpose. The assumptions are at the end of <b>Overview</b>.</li>
     </ul>
   </section>
 </main>

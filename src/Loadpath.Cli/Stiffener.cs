@@ -45,6 +45,9 @@ internal sealed class Stiffener(ProjectJoints choices, PhysicalModel building)
     /// <summary>A joint counts if it turns at least this much of what the one that turns most does.</summary>
     private const double Share = 0.5;
 
+    /// <summary>How the explanation of a joint ends that was made rigid.</summary>
+    public const string Because = ", because the frame would be loose otherwise.";
+
     private static readonly FixityRule[] Order = [FixityRule.BeamToColumn, FixityRule.Base, FixityRule.BeamToBeam];
 
     private readonly Dictionary<string, PhysicalMember> physical = building.Members.ToDictionary(m => m.Id);
@@ -164,7 +167,7 @@ internal sealed class Stiffener(ProjectJoints choices, PhysicalModel building)
             [
                 // Columns that share a base are held together.
                 .. frame.Decisions.Select(d => ends.Contains(d) || (d.Rule == JointRule.Ground && d.FixityRule == FixityRule.Base && bases.Contains(d.Node))
-                    ? d with { Fixity = Fixity.Rigid, Explanation = d.Explanation + (d.FixityRule == FixityRule.Base ? " The base is taken as rigid" : " The joint is taken as rigid") + ", because the frame would be loose otherwise." }
+                    ? d with { Fixity = Fixity.Rigid, Explanation = d.Explanation + (d.FixityRule == FixityRule.Base ? " The base is taken as rigid" : " The joint is taken as rigid") + Because }
                     : d),
             ],
         };

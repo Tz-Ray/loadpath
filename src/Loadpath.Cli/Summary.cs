@@ -14,6 +14,10 @@ internal static class Summary
     {
         JointDecision[] ends = [.. s.Joined.Decisions];
         Line($"{s.Title}: {s.Building.Members.Count} members, {ends.Count(d => d.Rule != JointRule.Loose)} of {ends.Length} member ends joined, {ends.Count(d => d.Rule != JointRule.Loose && d.Confidence < 0.5)} of them doubtful");
+        if (ends.Count(d => d.Explanation.EndsWith(Stiffener.Because, StringComparison.Ordinal)) is > 0 and int stiffened)
+        {
+            Line($"{stiffened} {(stiffened == 1 ? "joint is" : "joints are")} taken as rigid, because the frame would fold up or buckle with pins.");
+        }
         if (s.Buckling.Count > 0)
         {
             Line($"Buckles at {s.Buckling[0].Factor:0.0} times {s.BucklingUnder}.");

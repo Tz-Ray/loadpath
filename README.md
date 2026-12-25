@@ -4,10 +4,10 @@
 
 A structural engineer gets a building as a 3-D model file. To find out whether its steel frame stands up, somebody first has to
 rebuild that frame by hand in another program: which beam rests on which column, what is stiff, what turns. Loadpath does that
-step by itself, then analyses the frame and checks every member, and shows how it got there.
+step by itself, then analyses the frame, checks the steel members, says which ones it could not check, and shows how it got there.
 
 It reads an open building file (IFC), works out which members meet, analyses the frame in three dimensions with second-order effects,
-checks each member after AISC 360-16, and writes an Excel report with live formulas and a 3-D page that opens in any browser.
+checks the steel members after AISC 360-16, and writes an Excel report with live formulas and a 3-D page that opens in any browser.
 Everything between the file and the report is in this repository, in C# on .NET 10: the IFC reader, the sparse solver, the frame
 elements, the member checks and the workbook writer. The page is TypeScript and WebGL without a library.
 
@@ -44,12 +44,13 @@ The picture shows the clinic from buildingSMART's sample files, drawn in Revit b
 supports and no word on which joints are stiff. With the default loads, loadpath says after a minute on GitHub's build machine:
 
 - All 933 members are read, and all 1,862 ends of those it can use are joined. Two members are left out because they are drawn twice.
-- With pinned joints the frame would fold up. 40 joints have to be rigid, and it lists them.
+- With pinned joints the frame would fold up or buckle. 309 joints are taken as rigid, 40 of them because parts could move freely, and
+  it lists them.
 - 295 members pass, 77 fail and 62 are only partly checked. **497 are not checked at all**, most of them because they are lattice joists
   that the file gives only as a surface.
 - 46 of the 77 that fail have joints along them that could hold them sideways, but what is joined there gives way too easily itself.
   [How that is decided](docs/supports.md)
-- In the wind the frame moves by 0.4 m, and under one of 28 combinations of loads it buckles. The building has 26 walls that surely
+- In the wind the frame moves by 0.4 m, and under one of 24 combinations for strength it buckles. The building has 26 walls that surely
   hold it. Loadpath does not read walls as supports and says that they are there. It has a setting for walls, which does not help
   here: it holds floors that are rigid plates, and the two large ones are not, because short pieces of beams in them slope.
 
@@ -77,7 +78,7 @@ frames that is just as good, and with 40 mm of error it is better in four of sev
 | Member checks | 18 tests against published examples; hand calculations; 300 random members under torsion against finite differences |
 | Joining | generated buildings of seven kinds, on seeds that no rule was tuned on |
 | IFC reader | hand-written files for each kind of shape, and the public samples |
-| Excel report | LibreOffice recalculates every formula, also after inputs were changed, and has to arrive at the same numbers |
+| Excel report | LibreOffice recalculates every formula and has to arrive at the same numbers; a small interpreter in the tests does so too, also after inputs were changed |
 | Page | unit tests, and a browser that clicks through it |
 
 [docs/research.md](docs/research.md) has the sources, and says which numbers were read, derived or only seen quoted.

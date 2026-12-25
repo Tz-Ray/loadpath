@@ -68,6 +68,7 @@ jobs:
           # 1 means that something failed its check or was not checked, which is so for this building. 2 is an error.
           test "$status" -eq 1
           grep -q "933 members, 1862 of 1862 member ends joined" clinic.txt
+          ../scripts/check-claims.sh clinic.txt
           "$RUNNER_TEMP/loadpath/loadpath" check ../tests/Loadpath.Ifc.Tests/Files/portal.ifc --report portal.xlsx --viewer portal.html || test $? -eq 1
       - name: Install LibreOffice, which recalculates the reports
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libreoffice-calc && soffice --version

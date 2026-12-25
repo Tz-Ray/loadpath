@@ -37,7 +37,7 @@ internal sealed class Members
     {
         Affine placement = placements.OfElement(element);
         MaterialUse material = materials.Read(relations.MaterialOf(element));
-        (Vec3 Start, Vec3 End)? axis = Axis(element);
+        IReadOnlyList<Vec3>? axis = Axis(element);
         Straight unplaced = Shape(element, axis, material) with { Rim = [] };
         Straight member = unplaced.Moved(placement);
         RequireSound(member);
@@ -54,10 +54,10 @@ internal sealed class Members
 
         Vec3? axisStart = null;
         Vec3? axisEnd = null;
-        if (axis is var (from, to))
+        if (axis is not null)
         {
-            axisStart = placement.Point(from);
-            axisEnd = placement.Point(to);
+            axisStart = placement.Point(axis[0]);
+            axisEnd = placement.Point(axis[^1]);
             if ((axisEnd.Value - axisStart.Value).Dot(member.End - member.Start) < 0)
             {
                 (axisStart, axisEnd) = (axisEnd, axisStart);
@@ -168,19 +168,29 @@ internal sealed class Members
     private static string? Predefined(StepValue value) =>
         value.Enumeration is "NOTDEFINED" or "USERDEFINED" ? null : value.Enumeration;
 
-    private Straight Shape(StepRecord element, (Vec3 Start, Vec3 End)? axis, MaterialUse material)
+    private Straight Shape(StepRecord element, IReadOnlyList<Vec3>? axis, MaterialUse material)
     {
-        Profile? stated = material.Profile is StepRecord record ? Stated(record) : null;
+        Profile? first = material.Profile is StepRecord record ? Stated(record) : null;
+        Profile? last = material.Taper?.Profile is StepRecord other ? Stated(other) : null;
+        Profile? stated = first is not null && last is not null ? profiles.Smaller(first, last) : first;
+        if (material.Taper is not null && (first is null || last is null))
+        {
+            data.Remarks.Differs("tapered-member", "the section changes along the member, and it cannot be read at both ends");
+        }
+
         if (Representation(element, IsBody) is StepRecord representation)
         {
             Body body = bodies.OfRepresentation(representation);
             return stated is null ? body.Member : Compared(body, stated);
         }
 
-        if (axis is var (start, end) && stated is not null)
+        if (axis is not null && first is not null && stated is not null)
         {
             data.Remarks.Note("body-from-axis", $"the element has no body; it was built from its axis and {stated.Name}");
-            return OnAxis(start, end, stated, material.CardinalPoint);
+            bodies.Straighten(axis);
+            return OnAxis(
+                axis[0], axis[^1], stated, OffAxis(first, material.CardinalPoint),
+                last is null ? null : OffAxis(last, material.Taper?.CardinalPoint));
         }
 
         throw new Unreadable("no-body", "the element has neither a body nor an axis with a profile");
@@ -249,8 +259,10 @@ internal sealed class Members
         return (size.Y, size.X);
     }
 
-    /// <summary>A section placed on the reference axis by its cardinal point.</summary>
-    private Straight OnAxis(Vec3 start, Vec3 end, Profile profile, long? cardinalPoint)
+    /// <summary>A section placed on the reference axis.</summary>
+    /// <param name="offAtStart">Where the centroid lies beside the axis, in the plane of the profile.</param>
+    /// <param name="offAtEnd">The same at the end, if it is another place there.</param>
+    private Straight OnAxis(Vec3 start, Vec3 end, Profile profile, P2 offAtStart, P2? offAtEnd)
     {
         Vec3 along = end - start;
         if (along.Length < 1e-6)
@@ -269,12 +281,13 @@ internal sealed class Members
                 "the axis does not run along z of the element; the depth of the section is taken to point to z");
         }
 
-        P2 offset = profile.Centroid - OnProfile(profile.Outline, cardinalPoint);
         PlacedSection s = profile.Section;
         var section = new PlacedSection(
-            s.Shape, plane.Point(offset), plane.Direction(s.Up), plane.Direction(s.Side), [.. s.Rim.Select(plane.Direction)]);
-        return Straight.Create(section.Centroid, section.Centroid + along, section, profile.Outline.Area);
+            s.Shape, plane.Point(offAtStart), plane.Direction(s.Up), plane.Direction(s.Side), [.. s.Rim.Select(plane.Direction)]);
+        return Straight.Create(section.Centroid, plane.Point(offAtEnd ?? offAtStart) + along, section, profile.Outline.Area);
     }
+
+    private P2 OffAxis(Profile profile, long? cardinalPoint) => profile.Centroid - OnProfile(profile.Outline, cardinalPoint);
 
     /// <summary>IfcCardinalPointReference. Left is towards positive x, because the standard looks along the axis.</summary>
     private P2 OnProfile(Outline outline, long? cardinalPoint)
@@ -318,8 +331,8 @@ internal sealed class Members
         return centroid;
     }
 
-    /// <summary>Both ends of the axis representation in the coordinates of the element, or null.</summary>
-    private (Vec3 Start, Vec3 End)? Axis(StepRecord element)
+    /// <summary>The points of the axis representation in the coordinates of the element, or null.</summary>
+    private IReadOnlyList<Vec3>? Axis(StepRecord element)
     {
         if (Representation(element, r => r[1].Text == "Axis") is not StepRecord representation)
         {
@@ -330,9 +343,15 @@ internal sealed class Members
         {
             StepRecord curve = (representation[3].Items is [var first, ..] ? data.Follow(first) : null)
                 ?? throw new Unreadable("missing-part", $"{IfcData.Name(representation)} holds no curve");
+            if (representation[3].Items.Count > 1 && Representation(element, IsBody) is null)
+            {
+                data.Remarks.Differs(
+                    "axis-partial", $"the axis consists of {representation[3].Items.Count} curves, of which only the first is used");
+            }
+
             IReadOnlyList<Vec3> points = curves.Points(curve);
             return points.Count >= 2 && (points[^1] - points[0]).Length > 1e-6
-                ? (points[0], points[^1])
+                ? points
                 : throw new Unreadable("no-length", $"{IfcData.Name(curve)} has no length");
         }
         catch (Unreadable failure) when (failure.Code != "too-complex")

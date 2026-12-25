@@ -177,7 +177,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
         Profile last = profiles.Read(data.Require(solid, 4));
         Affine plane = placements.OptionalAxes(solid, 1);
         Vec3 extrusion = Extrusion(solid, plane);
-        Profile smaller = Smaller(first, last);
+        Profile smaller = profiles.Smaller(first, last);
         Vec3 start = plane.Point(first.Centroid);
         Vec3 end = plane.Point(last.Centroid) + extrusion;
         return new Body(
@@ -186,26 +186,11 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
             smaller.Exact);
     }
 
-    /// <summary>The section that stands for a member with another one at each end.</summary>
-    private Profile Smaller(Profile first, Profile last)
-    {
-        if (ReferenceEquals(first, last))
-        {
-            return first;
-        }
-
-        string change = $"from {Profiles.Describe(first.Section.Shape)} to {Profiles.Describe(last.Section.Shape)}";
-        data.Remarks.Differs(
-            "tapered-member",
-            $"the section changes along the member, {change}; the smaller one is used throughout");
-        return first.Outline.Area <= last.Outline.Area ? first : last;
-    }
-
     private Body Revolved(StepRecord solid)
     {
         Profile first = profiles.Read(data.Require(solid, 0));
         Profile last = solid.Type == "IFCREVOLVEDAREASOLIDTAPERED" ? profiles.Read(data.Require(solid, 4)) : first;
-        Profile profile = Smaller(first, last);
+        Profile profile = profiles.Smaller(first, last);
         Affine plane = placements.OptionalAxes(solid, 1);
         StepRecord axis = data.Require(solid, 2);
         Vec3 pivot = plane.Point(data.Point(data.Require(axis, 0)));
@@ -273,16 +258,22 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
                 "the member runs back to where it starts, so no straight member can stand for it");
         }
 
-        double bow = path.Max(p => (p - start).Cross(chord.Normalized()).Length);
+        Straighten(path);
+        Straight member = Straight.Create(start, path[^1], section, area);
+        return new Body(member, () => Drawing(member), exact);
+    }
+
+    /// <summary>Says how far a path leaves the straight line between its ends, which stands for it.</summary>
+    public void Straighten(IReadOnlyList<Vec3> path)
+    {
+        Vec3 chord = (path[^1] - path[0]).Normalized();
+        double bow = path.Max(p => (p - path[0]).Cross(chord).Length);
         if (bow > Straightness)
         {
             data.Remarks.Differs(
                 "curved-member",
                 $"the member is bent; the straight line between its ends, up to {IfcData.Millimetres(bow)} away, is used");
         }
-
-        Straight member = Straight.Create(start, path[^1], section, area);
-        return new Body(member, () => Drawing(member), exact);
     }
 
     /// <summary>IfcMappedItem: a shared representation, moved so that its mapping origin comes to lie on the target.</summary>

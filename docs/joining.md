@@ -189,8 +189,8 @@ Causes were looked up on the tuning seeds, so that the reported ones stay unseen
 - **Walls, slabs and foundations are unknown.** A beam that rests on a concrete wall has a loose end there. A column on a
   basement wall becomes a doubtful base.
 - **Braces that cross are never joined**, even if they are bolted together at the crossing.
-- **Curved and tapered members** are taken as straight bars of one section, a tapered one with that of its smaller end. They are analysed
-  like this but never counted as passed.
+- **Curved and tapered members** are taken as straight bars of one section, a tapered one with that of its smaller end if the file
+  names the sections at both. They are analysed like this but never counted as passed.
 - **Mechanisms are not detected**, only prevented at single nodes. An unbraced frame with the default pins has none of its
   sway stiffness, and the solver has to find that out.
 - **Not measured:** connections stated by the file, and reference axes that run on to the grid lines. The generator writes

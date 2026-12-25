@@ -17,6 +17,22 @@ internal sealed class Profiles(IfcData data, Placements placements, Curves curve
 {
     public Profile Read(StepRecord profile) => data.Once("profile", profile, Interpret);
 
+    /// <summary>The section that stands for a member with another one at each end.</summary>
+    public Profile Smaller(Profile first, Profile last)
+    {
+        if (ReferenceEquals(first, last)
+            || (first.Section.Shape == last.Section.Shape && first.Section.Up == last.Section.Up && first.Section.Side == last.Section.Side))
+        {
+            return first;
+        }
+
+        string change = $"from {Describe(first.Section.Shape)} to {Describe(last.Section.Shape)}";
+        data.Remarks.Differs(
+            "tapered-member",
+            $"the section changes along the member, {change}; the smaller one is used throughout");
+        return first.Outline.Area <= last.Outline.Area ? first : last;
+    }
+
     private Profile Interpret(StepRecord p)
     {
         switch (p.Type)

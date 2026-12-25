@@ -5,16 +5,25 @@ namespace Loadpath.Ifc;
 /// <summary>What the material attached to an element says about it.</summary>
 /// <param name="Profile">Record of the section, if the material comes with one.</param>
 /// <param name="CardinalPoint">Number of the point of the section that lies on the reference axis.</param>
-internal readonly record struct MaterialUse(string? Name, StepRecord? Profile, long? CardinalPoint);
+/// <param name="Taper">What is at the other end, if the file says that the section changes along the member.</param>
+internal readonly record struct MaterialUse(
+    string? Name, StepRecord? Profile, long? CardinalPoint, (StepRecord? Profile, long? CardinalPoint)? Taper = null);
 
 internal sealed class Materials(IfcData data)
 {
     public MaterialUse Read(StepRecord? material)
     {
         long? cardinal = null;
+        (StepRecord?, long?)? taper = null;
         if (material?.Type is "IFCMATERIALPROFILESETUSAGE" or "IFCMATERIALPROFILESETUSAGETAPERING")
         {
             cardinal = material[1].Whole;
+            if (material.Type == "IFCMATERIALPROFILESETUSAGETAPERING")
+            {
+                StepRecord? end = data.Follow(material[3]);
+                taper = (end is null ? null : ProfileIn(end, [.. Parts(end)]), material[4].Whole ?? cardinal);
+            }
+
             material = data.Optional(material, 0);
         }
 
@@ -33,10 +42,13 @@ internal sealed class Materials(IfcData data)
                 $"the element has {names.Count} materials ({string.Join(", ", names.Take(5))}); the first one is used");
         }
 
+        return new MaterialUse(names.FirstOrDefault(), ProfileIn(material, parts), cardinal, taper);
+    }
+
+    private StepRecord? ProfileIn(StepRecord material, List<StepRecord> parts)
+    {
         List<StepRecord> profiles = [.. parts.Where(IsProfile).Select(part => data.Follow(part[3])).OfType<StepRecord>()];
-        StepRecord? profile =
-            profiles.Count == 1 ? profiles[0] : material.Type == "IFCMATERIALPROFILESET" ? data.Follow(material[3]) : null;
-        return new MaterialUse(names.FirstOrDefault(), profile, cardinal);
+        return profiles.Count == 1 ? profiles[0] : material.Type == "IFCMATERIALPROFILESET" ? data.Follow(material[3]) : null;
     }
 
     private IEnumerable<StepRecord> Parts(StepRecord material)

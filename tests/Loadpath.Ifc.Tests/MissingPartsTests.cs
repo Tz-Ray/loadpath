@@ -12,12 +12,13 @@ public class MissingPartsTests
 {
     private const string Ipe300 = "IFCISHAPEPROFILEDEF(.AREA.,'IPE300',$,150.,300.,7.1,10.7,15.,$,$)";
 
-    /// <summary>The profile of the material.</summary>
-    private static string Stated(string profile) => $"""
+    /// <summary>The profile of the material, as a set or as the usage of one.</summary>
+    private static string Stated(string profile, string usage = "") => $"""
         #9060=IFCMATERIALPROFILE($,$,$,#9064,$,$);
         #9061=IFCMATERIALPROFILESET($,$,(#9060),$);
-        #9063=IFCRELASSOCIATESMATERIAL('R',$,$,$,(#20),#9061);
+        #9063=IFCRELASSOCIATESMATERIAL('R',$,$,$,(#20),{(usage.Length == 0 ? "#9061" : "#9062")});
         #9064={profile};
+        {(usage.Length == 0 ? "" : $"#9062={usage};")}
         """;
 
     private static (PhysicalMember Member, IReadOnlyList<Finding> Findings) Read(string body, string type = "IFCBEAM") => Ifc.One(Ifc.File(
@@ -173,5 +174,60 @@ public class MissingPartsTests
         PhysicalMember pieces = Ifc.One(With("#32")).Member, plate = Ifc.One(With("#35")).Member;
         Assert.Equal((6, 5), (Math.Round((pieces.End - pieces.Start).Length, 9), Math.Round((plate.End - plate.Start).Length, 9)));
         Assert.Equal((false, true), (pieces.NotAsDrawn is null, plate.NotAsDrawn is null));
+    }
+
+    private static PhysicalMember OnAxis(string axis, string usage = "", string more = "", string curves = "#23") => Ifc.One(Ifc.File($"""
+        #20=IFCBEAM('E',$,'E',$,$,#10,#21,$,$);
+        #21=IFCPRODUCTDEFINITIONSHAPE($,$,(#22));
+        #22=IFCSHAPEREPRESENTATION(#12,'Axis','Curve3D',({curves}));
+        #24=IFCCARTESIANPOINT((0.,0.,6000.));
+        {axis}{Stated(Ipe300, usage)}{more}
+        """)).Member;
+
+    [Theory]
+    [InlineData(0.5, true)]
+    [InlineData(5, false)]
+    [InlineData(1200, false)]
+    public void An_axis_that_bends_is_found(double bow, bool straight)
+    {
+        PhysicalMember member = OnAxis($"#23=IFCPOLYLINE((#5,#25,#24));#25=IFCCARTESIANPOINT((0.,{Ifc.Number(bow)},3000.));");
+        Assert.Equal(6, (member.End - member.Start).Length, 1e-9);
+        Assert.Equal(straight, member.NotAsDrawn is null);
+        if (!straight)
+        {
+            Assert.Contains("the member is bent", member.NotAsDrawn, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void An_axis_in_two_pieces_is_found()
+    {
+        const string Pieces = "#23=IFCPOLYLINE((#5,#25));#25=IFCCARTESIANPOINT((0.,0.,3000.));#26=IFCPOLYLINE((#25,#24));";
+        Assert.Null(OnAxis(Pieces).NotAsDrawn);
+        Assert.Contains("2 curves", OnAxis(Pieces, curves: "#23,#26").NotAsDrawn, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("#9072", "200.", 0.2, false)]
+    [InlineData("#9072", "400.", 0.3, false)]
+    [InlineData("#9061", "200.", 0.3, true)] // the same set at both ends
+    [InlineData("$", "200.", 0.3, false)]
+    public void Another_section_at_the_other_end_is_found(string set, string depth, double used, bool same)
+    {
+        string usage = $"IFCMATERIALPROFILESETUSAGETAPERING(#9061,8,$,{set},8)", other = $"""
+            #9070=IFCMATERIALPROFILE($,$,$,#9071,$,$);
+            #9071=IFCISHAPEPROFILEDEF(.AREA.,'other',$,150.,{depth},7.1,10.7,15.,$,$);
+            #9072=IFCMATERIALPROFILESET($,$,(#9070),$);
+            """;
+        PhysicalMember member = OnAxis("#23=IFCPOLYLINE((#5,#24));", usage, other);
+        Assert.Equal(used, Assert.IsType<IShape>(member.Shape).Depth);
+        Assert.Equal(same, member.NotAsDrawn is null);
+        // The top of each section lies on the axis.
+        Ifc.Near(new(0, -0.15, 0), member.Start);
+        Ifc.Near(new(0, set == "#9072" ? depth == "200." ? -0.1 : -0.2 : -0.15, 6), member.End);
+
+        // A body says how it is drawn, but the profiles still say that it changes.
+        PhysicalMember body = Read($"#30=IFCEXTRUDEDAREASOLID(#9064,$,#6,6000.);{Stated(Ipe300, usage)}{other}").Member;
+        Assert.Equal((0.3, same), (Assert.IsType<IShape>(body.Shape).Depth, body.NotAsDrawn is null));
     }
 }

@@ -566,7 +566,8 @@ internal sealed class Study
     /// </summary>
     private static MemberCheck Doubt(MemberCheck held, MemberCheck loose)
     {
-        Check[] worse = [.. loose.Checks.Where(c => c.Outcome is Outcome.Failed or Outcome.NotChecked && held.Checks.Any(h => (h.Name, h.Clause, h.Outcome) == (c.Name, c.Clause, Outcome.Passed)))];
+        // By name: where another clause decides without the hold, it is still the same check.
+        Check[] worse = [.. loose.Checks.Where(c => c.Outcome is Outcome.Failed or Outcome.NotChecked && held.Checks.Any(h => (h.Name, h.Outcome) == (c.Name, Outcome.Passed)))];
         return worse.Length == 0 ? held : held with
         {
             Checks =

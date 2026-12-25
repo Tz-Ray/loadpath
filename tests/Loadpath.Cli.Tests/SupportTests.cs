@@ -35,8 +35,8 @@ public class SupportTests
         /// <summary>A beam through these points, in one part between each two of them.</summary>
         public Frame Beam(string id, SectionShape shape, params (double X, double Y, double Z)[] points) => Parts(id, MemberRole.Beam, shape, Vec3.UnitZ, [.. points.Select(p => new Vec3(p.X, p.Y, p.Z))]);
 
-        public Frame Brace(string id, (double X, double Y, double Z) from, (double X, double Y, double Z) to) =>
-            Parts(id, MemberRole.Brace, Tube, from.X == to.X ? Vec3.UnitX : Vec3.UnitY, [new(from.X, from.Y, from.Z), new(to.X, to.Y, to.Z)]);
+        public Frame Brace(string id, (double X, double Y, double Z) from, (double X, double Y, double Z) to, SectionShape? shape = null) =>
+            Parts(id, MemberRole.Brace, shape ?? Tube, from.X == to.X ? Vec3.UnitX : Vec3.UnitY, [new(from.X, from.Y, from.Z), new(to.X, to.Y, to.Z)]);
 
         private Frame Parts(string id, MemberRole role, SectionShape shape, Vec3 up, Vec3[] points)
         {
@@ -328,6 +328,30 @@ public class SupportTests
             Assert.Equal((Outcome.NotChecked, null), (end.Outcome, end.Ratio));
             Assert.Contains("Lateral-torsional buckling 2.3", end.Reason, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// Rafters that dip to a valley which nothing holds. With a held valley compression decides (H1.1), and a rafter passes. Over twice its
+    /// length it would fail, but then the wind that lifts the roof decides, which puts it in tension (H1.2). It is the same check all the same.
+    /// </summary>
+    [Fact]
+    public void A_failure_without_the_hold_counts_whichever_equation_shows_it()
+    {
+        Frame frame = new();
+        foreach (double y in new[] { 0, 4 })
+        {
+            frame.Column($"L{y}", Heb200, 0, y, 0, 3).Column($"R{y}", Heb200, 6, y, 0, 4).Beam($"P{y}", Ipe200, (0, y, 3), (3, y, 2.3)).Beam($"Q{y}", Ipe200, (3, y, 2.3), (6, y, 4));
+        }
+        frame.Beam("valley", Ipe200, (3, 0, 2.3), (3, 4, 2.3)).Beam("eave1", Ipe200, (0, 0, 3), (0, 4, 3)).Beam("eave2", Ipe200, (6, 0, 4), (6, 4, 4));
+        Project project = Loaded(roofDead: 0.7, roofLive: 0.7) with { Joints = new() { BeamToColumn = JointChoice.Rigid, ColumnBase = JointChoice.Rigid } };
+        StudyResult study = frame.Study(project with { Loads = project.Loads with { WindKPa = 2.2 } });
+        MemberCheck rafter = Of(study, "Q0");
+        Check held = Assert.Single(rafter.Checks, c => c.Name == "Axial force and bending");
+        Assert.Equal(("H1.1", Outcome.Passed), (held.Clause, held.Outcome));
+        Check end = Assert.Single(rafter.Checks, c => c.Name == "Hold of the ends");
+        Assert.Equal(Outcome.NotChecked, end.Outcome);
+        Assert.Contains("Axial force and bending 1.16", end.Reason, StringComparison.Ordinal);
+        Assert.False(study.AllPassed);
     }
 
     /// <summary>Secondary beams hold a girder sideways if a floor holds them, but not if they only tie it to another loose girder.</summary>

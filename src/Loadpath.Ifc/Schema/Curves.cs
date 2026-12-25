@@ -38,7 +38,7 @@ internal sealed class Curves(IfcData data, Placements placements)
         {
             if (curve.Type is not ("IFCLINE" or "IFCPOLYLINE"))
             {
-                data.Remarks.Warn("curved-edge", $"edges along {curve.Type} are taken as straight");
+                data.Remarks.Differs("curved-edge", $"edges along {curve.Type} are taken as straight");
             }
 
             return [];

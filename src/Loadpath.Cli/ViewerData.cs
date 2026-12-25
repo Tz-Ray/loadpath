@@ -193,7 +193,7 @@ internal static class ViewerData
         private void WriteCheck(MemberCheck check, double from)
         {
             Check shown = check.Governing ?? check.Checks.First(c => c.Outcome == check.Outcome);
-            Check? unchecked_ = check.Checks.FirstOrDefault(c => c.Outcome == Outcome.NotChecked);
+            string[] open = [.. check.Checks.Where(c => c.Outcome == Outcome.NotChecked).Select(c => $"{c.Name}: {c.Reason}")];
             json.WriteStartObject("check");
             json.WriteString("outcome", check.Outcome.ToString());
             if (shown.Ratio is double ratio)
@@ -214,7 +214,7 @@ internal static class ViewerData
             {
                 json.WriteBoolean("butForAxialForce", true);
             }
-            json.WriteString("reason", check.Outcome == Outcome.NotChecked && unchecked_ is not null ? $"{unchecked_.Name}: {unchecked_.Reason}" : shown.Reason);
+            json.WriteString("reason", check.Outcome == Outcome.NotChecked && open.Length > 0 ? string.Join("; ", open) : shown.Reason);
             json.WriteEndObject();
         }
 

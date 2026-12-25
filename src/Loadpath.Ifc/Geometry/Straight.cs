@@ -20,6 +20,9 @@ internal sealed record Straight(Vec3 Start, Vec3 End, Vec3 Up, SectionShape Shap
     /// </summary>
     public double? Openwork { get; init; }
 
+    /// <summary>What was cut from the body. The axis already ends where a cut that is an end goes through it.</summary>
+    public IReadOnlyList<(Cut Cut, bool IsEnd)> Cuts { get; init; } = [];
+
     /// <summary>Puts a section on an axis.</summary>
     /// <remarks>
     /// The model fixes the positive y of a section by its axis and its up direction. A profile that was mirrored, or that is
@@ -40,7 +43,11 @@ internal sealed record Straight(Vec3 Start, Vec3 End, Vec3 Up, SectionShape Shap
         Vec3 side = Up.Cross(End - Start).Normalized();
         var section =
             new PlacedSection(Shape, by.Point(Start), by.Direction(Up), by.Direction(side), [.. Rim.Select(by.Direction)]);
-        return Create(by.Point(Start), by.Point(End), section, Area) with { Openwork = Openwork };
+        return Create(by.Point(Start), by.Point(End), section, Area) with
+        {
+            Openwork = Openwork,
+            Cuts = [.. Cuts.Select(c => (c.Cut.Moved(by), c.IsEnd))],
+        };
     }
 
     private static (SectionShape Shape, Vec3 Up) Mirrored(SectionShape shape, Vec3 up, Vec3 side) => shape switch

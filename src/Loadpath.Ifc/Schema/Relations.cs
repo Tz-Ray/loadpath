@@ -11,7 +11,7 @@ internal sealed class Relations
     private readonly Dictionary<long, StepRecord> materials = [];
     private readonly Dictionary<long, StepRecord> containers = [];
     private readonly Dictionary<long, List<StepRecord>> connected = [];
-    private readonly Dictionary<long, int> openings = [];
+    private readonly Dictionary<long, List<StepRecord?>> openings = [];
 
     public Relations(IfcData data)
     {
@@ -34,7 +34,7 @@ internal sealed class Relations
                     Assign(containers, relation[5], data.Follow(relation[4]));
                     break;
                 case "IFCRELVOIDSELEMENT" when data.Follow(relation[4]) is StepRecord element:
-                    openings[element.Id] = openings.GetValueOrDefault(element.Id) + 1;
+                    ListOf(openings, element).Add(data.Follow(relation[5]));
                     break;
                 case var type when Connections.Contains(type):
                     Connect(data.Follow(relation[5]), data.Follow(relation[6]));
@@ -50,7 +50,8 @@ internal sealed class Relations
         materials.GetValueOrDefault(element.Id)
             ?? (TypeOf(element) is StepRecord type ? materials.GetValueOrDefault(type.Id) : null);
 
-    public int OpeningsIn(StepRecord element) => openings.GetValueOrDefault(element.Id);
+    /// <summary>The openings in an element. One that the file does not have is null.</summary>
+    public IReadOnlyList<StepRecord?> OpeningsIn(StepRecord element) => openings.GetValueOrDefault(element.Id) ?? [];
 
     public IReadOnlyList<StepRecord> ConnectedTo(StepRecord element) => connected.GetValueOrDefault(element.Id) ?? [];
 
@@ -96,17 +97,17 @@ internal sealed class Relations
             return;
         }
 
-        Partners(a).Add(b);
-        Partners(b).Add(a);
+        ListOf(connected, a).Add(b);
+        ListOf(connected, b).Add(a);
     }
 
-    private List<StepRecord> Partners(StepRecord element)
+    private static List<T> ListOf<T>(Dictionary<long, List<T>> map, StepRecord element)
     {
-        if (!connected.TryGetValue(element.Id, out List<StepRecord>? partners))
+        if (!map.TryGetValue(element.Id, out List<T>? list))
         {
-            connected[element.Id] = partners = [];
+            map[element.Id] = list = [];
         }
 
-        return partners;
+        return list;
     }
 }

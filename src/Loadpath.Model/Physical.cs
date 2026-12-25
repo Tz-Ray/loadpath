@@ -29,6 +29,17 @@ public sealed record PhysicalMember(
     /// lattice joist, and this is its volume of material divided by its length, or 0 if that could not be found out.
     /// </summary>
     public double? OpenworkArea { get; init; }
+
+    /// <summary>
+    /// Why the member cannot be checked as it is drawn, or null if it can: a large opening or cut, a section that changes, an axis
+    /// that is bent. <see cref="Shape"/> and the axis are then only what stands for it, and it must not be reported as passed.
+    /// </summary>
+    public string? NotAsDrawn { get; init; }
+
+    /// <summary>Whether the flanges are cut away at the start, which matters only where the joint has to carry bending.</summary>
+    public bool StartCoped { get; init; }
+
+    public bool EndCoped { get; init; }
 }
 
 public enum Severity

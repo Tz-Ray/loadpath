@@ -80,6 +80,7 @@ internal sealed class Study
     private readonly List<Finding> findings = [];
     private readonly List<string> notes = [];
     private readonly List<(string Node, Freedoms Direction)> props = [];
+    private HashSet<(string Member, MemberEnd End)> rigid = [];
 
     private Study(PhysicalModel building, Project project, Action<string> progress)
     {
@@ -113,6 +114,7 @@ internal sealed class Study
     private StudyResult Run()
     {
         (JoinedModel joined, LoadedFrame loaded, FrameAnalysis stiff, FrameAnalysis soft) = MakeStable();
+        rigid = [.. joined.Decisions.Where(d => d.Fixity == Fixity.Rigid).Select(d => (d.Member, d.End))];
         AnalysisModel model = loaded.Model;
         Step($"{model.Nodes.Count} nodes, {model.Members.Count} pieces, {stiff.Unknowns} unknowns, {model.Cases.Count} load cases, {model.Combinations.Count} combinations");
 
@@ -537,8 +539,26 @@ internal sealed class Study
     {
         Demand[] demands = [.. strength.Select(r => new Demand(r.Name, run.Stations(r)))];
         (SteelMember member, Demand[] sagging) = Describe(run, demands, service);
-        return SteelChecks.Check(member with { AxialForceUnknown = unknown }, project.Method, demands, sagging);
+        MemberCheck check = SteelChecks.Check(member with { AxialForceUnknown = unknown }, project.Method, demands, sagging);
+        return Differs(run.Source) is string why ? check with { Checks = [.. check.Checks, Open("Section as drawn", "", why)] } : check;
     }
+
+    /// <summary>Why the member that was checked is not the one that the file draws, or null if it is.</summary>
+    private string? Differs(PhysicalMember member)
+    {
+        List<string> why = member.NotAsDrawn is string drawn ? [drawn] : [];
+        foreach ((MemberEnd end, bool coped) in new[] { (MemberEnd.Start, member.StartCoped), (MemberEnd.End, member.EndCoped) })
+        {
+            if (coped && rigid.Contains((member.Id, end)))
+            {
+                why.Add($"its flanges are cut away at the {end.ToString().ToLowerInvariant()}, where the joint is taken as rigid");
+            }
+        }
+        return why.Count > 0 ? string.Join("; ", why) : null;
+    }
+
+    /// <summary>A check that was needed and not made.</summary>
+    private static Check Open(string name, string clause, string reason) => new(name, clause, null, Outcome.NotChecked, reason, null, null, default, null, "", 0, []);
 
     /// <summary>
     /// A member with an end that is not held well enough. If it is too weak even with a held end, that is all there is to say. If it is only
@@ -552,9 +572,8 @@ internal sealed class Study
             Checks =
             [
                 .. held.Checks,
-                new("Hold of the ends", "Appendix 6", null, Outcome.NotChecked,
-                    $"what an end is joined to does not hold it well enough. The other results are for ends that are held. Going on beyond that end for as long again, the member would not pass: {string.Join(", ", worse.Select(c => FormattableString.Invariant($"{c.Name} {(c.Ratio is null ? "not checked" : $"{c.Ratio:0.00}")}")))}",
-                    null, null, default, null, "", 0, []),
+                Open("Hold of the ends", "Appendix 6",
+                    $"what an end is joined to does not hold it well enough. The other results are for ends that are held. Going on beyond that end for as long again, the member would not pass: {string.Join(", ", worse.Select(c => FormattableString.Invariant($"{c.Name} {(c.Ratio is null ? "not checked" : $"{c.Ratio:0.00}")}")))}"),
             ],
         };
     }

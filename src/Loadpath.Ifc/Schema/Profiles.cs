@@ -252,7 +252,7 @@ internal sealed class Profiles(IfcData data, Placements placements, Curves curve
         if (parts.Count > 1)
         {
             double share = largest.Outline.Area / parts.Sum(part => part.Outline.Area);
-            data.Remarks.Warn(
+            data.Remarks.Differs(
                 "composite-profile",
                 $"{Title(p)} has {parts.Count} parts; only the largest is used, with {share:P0} of the area");
         }

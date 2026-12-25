@@ -18,6 +18,14 @@ internal sealed record Cut(Vec3 Point, Vec3? Inwards, Affine? ToOutline, IReadOn
     /// <summary>The same cut without its outline, or null if it is a body with ends.</summary>
     public Cut? Unbounded => Inwards is null ? null : this with { ToOutline = null, Boundary = [] };
 
+    /// <summary>The cut after a transformation that keeps shapes.</summary>
+    public Cut Moved(Affine by) => this with
+    {
+        Point = by.Point(Point),
+        Inwards = Inwards is Vec3 inwards ? by.Direction(inwards) : null,
+        ToOutline = by.Inverse() is Affine back ? ToOutline?.After(back) : null,
+    };
+
     /// <summary>The parts of a line that are taken away, as distances along <paramref name="direction"/>.</summary>
     public IEnumerable<(double From, double To)> Along(Vec3 start, Vec3 direction)
     {
@@ -105,6 +113,7 @@ internal static class Cuts
         List<Vec3> rim = [.. member.Rim.Select(p => member.Start + 0.998 * p)];
         var kept = (From: 0.0, To: member.Length);
         var count = default(CutCount);
+        List<(Cut Cut, bool IsEnd)> effective = [.. member.Cuts];
         foreach (Cut cut in cuts)
         {
             Cut whole = cut;
@@ -124,23 +133,35 @@ internal static class Cuts
                     return (null, count);
                 }
 
-                count = isPlane ? count with { Lengthwise = count.Lengthwise + 1 } : count with { Notches = count.Notches + 1 };
+                if (isPlane)
+                {
+                    count = count with { Lengthwise = count.Lengthwise + 1 };
+                }
+                else
+                {
+                    count = count with { Notches = count.Notches + 1 };
+                    effective.Add((cut, false));
+                }
+
                 continue;
             }
 
             double from = isPlane || left.All(part => part.From > kept.From + Tolerance) ? rest.From : kept.From;
             double to = isPlane || left.All(part => part.To < kept.To - Tolerance) ? rest.To : kept.To;
-            count = Same((from, to), kept)
-                ? count with { Notches = count.Notches + 1 }
-                : count with { Shortening = count.Shortening + 1 };
+            bool shortens = !Same((from, to), kept);
+            count = shortens
+                ? count with { Shortening = count.Shortening + 1 }
+                : count with { Notches = count.Notches + 1 };
+            effective.Add((cut, shortens));
             kept = (from, to);
         }
 
-        return (member with { Start = member.Start + kept.From * axis, End = member.Start + kept.To * axis }, count);
+        member = member with { Start = member.Start + kept.From * axis, End = member.Start + kept.To * axis, Cuts = effective };
+        return (member, count);
     }
 
     /// <summary>What a cut leaves of a line when only pieces at its ends are taken off.</summary>
-    private static (double From, double To) Left(Cut cut, Vec3 start, Vec3 axis, (double From, double To) kept)
+    public static (double From, double To) Left(Cut cut, Vec3 start, Vec3 axis, (double From, double To) kept)
     {
         foreach ((double from, double to) in cut.Along(start, axis))
         {

@@ -19,7 +19,7 @@ internal sealed class Meshes(IfcData data, Curves curves)
 
     private Mesh WithoutCavities(StepRecord item)
     {
-        data.Remarks.Warn("cavities-ignored", $"the body has {item[1].Items.Count} cavities inside, which are taken as solid");
+        data.Remarks.Differs("cavities-ignored", $"the body has {item[1].Items.Count} cavities inside, which are taken as solid");
         return Shells([data.Require(item, 0)]);
     }
 
@@ -52,7 +52,7 @@ internal sealed class Meshes(IfcData data, Curves curves)
 
         if (missing > 0)
         {
-            data.Remarks.Warn("faces-missing", $"{missing} faces of the body could not be read");
+            data.Remarks.Differs("faces-missing", $"{missing} faces of the body could not be read");
         }
 
         return new Mesh(vertices, faces);

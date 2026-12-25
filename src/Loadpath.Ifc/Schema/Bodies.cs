@@ -46,7 +46,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
 
         if (failure is not null)
         {
-            data.Remarks.Warn(
+            data.Remarks.Differs(
                 "part-unreadable",
                 $"{failed} of {failed + bodies.Count} parts of the body were left out: {failure.Message}");
         }
@@ -165,11 +165,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
         Profile last = profiles.Read(data.Require(solid, 4));
         Affine plane = placements.OptionalAxes(solid, 1);
         Vec3 extrusion = Extrusion(solid, plane);
-        Profile smaller = first.Outline.Area <= last.Outline.Area ? first : last;
-        string change = $"from {Profiles.Describe(first.Section.Shape)} to {Profiles.Describe(last.Section.Shape)}";
-        data.Remarks.Warn(
-            "tapered-member",
-            $"the section changes along the member, {change}; the smaller one is used throughout");
+        Profile smaller = Smaller(first, last);
         Vec3 start = plane.Point(first.Centroid);
         Vec3 end = plane.Point(last.Centroid) + extrusion;
         return new Body(
@@ -178,21 +174,34 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
             smaller.Exact);
     }
 
+    /// <summary>The section that stands for a member with another one at each end.</summary>
+    private Profile Smaller(Profile first, Profile last)
+    {
+        if (ReferenceEquals(first, last))
+        {
+            return first;
+        }
+
+        string change = $"from {Profiles.Describe(first.Section.Shape)} to {Profiles.Describe(last.Section.Shape)}";
+        data.Remarks.Differs(
+            "tapered-member",
+            $"the section changes along the member, {change}; the smaller one is used throughout");
+        return first.Outline.Area <= last.Outline.Area ? first : last;
+    }
+
     private Body Revolved(StepRecord solid)
     {
-        Profile profile = profiles.Read(data.Require(solid, 0));
+        Profile first = profiles.Read(data.Require(solid, 0));
+        Profile last = solid.Type == "IFCREVOLVEDAREASOLIDTAPERED" ? profiles.Read(data.Require(solid, 4)) : first;
+        Profile profile = Smaller(first, last);
         Affine plane = placements.OptionalAxes(solid, 1);
         StepRecord axis = data.Require(solid, 2);
         Vec3 pivot = plane.Point(data.Point(data.Require(axis, 0)));
         Vec3 around = plane.Direction(data.Optional(axis, 1) is StepRecord direction ? IfcData.Direction(direction) : Vec3.UnitZ);
         double angle = Math.Clamp(IfcData.Number(solid, 3) * data.AngleUnit, -2 * Math.PI, 2 * Math.PI);
-        if (solid.Type == "IFCREVOLVEDAREASOLIDTAPERED")
-        {
-            data.Remarks.Warn("tapered-member", "the section changes along the member; the one at the start is used throughout");
-        }
-
         PlacedSection section = InSpace(profile, plane);
-        Vec3 arm = section.Centroid - pivot;
+        Vec3 arm = plane.Point(first.Centroid) - pivot;
+        Vec3 change = plane.Point(last.Centroid) - pivot - arm;
         Vec3 departure = around.Cross(arm);
         if (departure.Cross(plane.Z).Length > 0.01 * departure.Length)
         {
@@ -201,7 +210,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
                 $"{IfcData.Name(solid)} turns about an axis that is not in the plane of its profile");
         }
 
-        List<Vec3> path = [.. Enumerable.Range(0, 33).Select(i => pivot + Turned(arm, around, angle * i / 32))];
+        List<Vec3> path = [.. Enumerable.Range(0, 33).Select(i => pivot + Turned(arm + i / 32.0 * change, around, angle * i / 32))];
         PlacedSection halfway = section with
         {
             Up = Turned(section.Up, around, angle / 2),
@@ -255,7 +264,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
         double bow = path.Max(p => (p - start).Cross(chord.Normalized()).Length);
         if (bow > Straightness)
         {
-            data.Remarks.Warn(
+            data.Remarks.Differs(
                 "curved-member",
                 $"the member is bent; the straight line between its ends, up to {IfcData.Millimetres(bow)} away, is used");
         }
@@ -268,6 +277,16 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
     private Body Mapped(StepRecord item)
     {
         StepRecord map = data.Require(item, 0);
+        Affine by = Mapping(item, map);
+        Body body = OfRepresentation(data.Require(map, 1));
+        data.Spend(body.Member.Rim.Count);
+        return by.KeepsShape
+            ? new Body(body.Member.Moved(by), () => body.Mesh().Moved(by), body.Exact)
+            : Fit(body.Mesh().Moved(by), "shape-scaled", "the shared shape is scaled where it is used");
+    }
+
+    private Affine Mapping(StepRecord item, StepRecord map)
+    {
         Affine origin = placements.Axes(data.Require(map, 0));
         if (origin != Affine.Identity)
         {
@@ -277,12 +296,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
         }
 
         Affine target = Operator(data.Require(item, 1));
-        Affine by = target.After(origin.Inverse()!.Value);
-        Body body = OfRepresentation(data.Require(map, 1));
-        data.Spend(body.Member.Rim.Count);
-        return by.KeepsShape
-            ? new Body(body.Member.Moved(by), () => body.Mesh().Moved(by), body.Exact)
-            : Fit(body.Mesh().Moved(by), "shape-scaled", "the shared shape is scaled where it is used");
+        return target.After(origin.Inverse()!.Value);
     }
 
     private Affine Operator(StepRecord op)
@@ -331,7 +345,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
         Body body = data.Once("item", first, ReadItem);
         if (ignored > 0)
         {
-            data.Remarks.Warn("cut-ignored", $"{ignored} boolean operations on the body cannot be read; its ends may be wrong");
+            data.Remarks.Differs("cut-ignored", $"{ignored} boolean operations on the body cannot be read; its ends may be wrong");
         }
 
         (Straight? member, CutCount count) = Cuts.Apply(body.Member, cuts, data.Spend);
@@ -357,7 +371,7 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
 
         if (count.Lengthwise > 0)
         {
-            data.Remarks.Warn(
+            data.Remarks.Differs(
                 "cut-lengthwise",
                 $"{count.Lengthwise} cuts run along the member and remove its axis; they are ignored");
         }
@@ -366,14 +380,34 @@ internal sealed class Bodies(IfcData data, Placements placements, Profiles profi
 
         Mesh Draw()
         {
-            if (member.Openwork is null)
+            if (member.Openwork is null && member.Cuts.All(cut => cut.IsEnd))
             {
                 return Drawing(member);
             }
 
-            data.Remarks.Warn("cut-ignored", "the body is scaled or joined with others as if it had not been cut");
-            return body.Mesh();
+            data.Remarks.Differs("cut-ignored", "the body is scaled or joined with others as if it had not been cut");
+            return member.Openwork is null ? Drawing(member) : body.Mesh();
         }
+    }
+
+    /// <summary>What a body takes away from another one, as an opening does.</summary>
+    /// <exception cref="Unreadable">A part of the body cannot be used as a cut.</exception>
+    public IReadOnlyList<Cut> CutsBy(StepRecord representation) => data.Once<IReadOnlyList<Cut>>(
+        "cuts",
+        representation,
+        r => [.. r[3].Items.Select(item => data.Follow(item) ?? throw new Unreadable("missing-part", "a part is missing")).SelectMany(CutsByItem)]);
+
+    private IEnumerable<Cut> CutsByItem(StepRecord item)
+    {
+        if (item.Type == "IFCMAPPEDITEM")
+        {
+            StepRecord map = data.Require(item, 0);
+            Affine by = Mapping(item, map);
+            return by.KeepsShape ? CutsBy(data.Require(map, 1)).Select(cut => cut.Moved(by))
+                : throw new Unreadable("cut-ignored", $"{IfcData.Name(item)} is scaled");
+        }
+
+        return [CutBy(item) ?? throw new Unreadable("cut-ignored", $"{IfcData.Name(item)} cannot be read as a cut")];
     }
 
     private Cut? CutBy(StepRecord second)

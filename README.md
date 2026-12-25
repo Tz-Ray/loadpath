@@ -34,7 +34,7 @@ For use in scripts, `check` ends with one of these numbers:
 | | |
 |---|---|
 | 0 | Every member in the file was read, checked and passed, under all combinations of loads. |
-| 1 | Anything else came out. That includes members that are not checked because they are of concrete or timber, are lattice joists, are drawn twice, are joined to nothing, or lie in a rigid floor (see [Limits](#limits)). |
+| 1 | Anything else came out. That includes members that are not checked because they are of concrete or timber, are lattice joists, are drawn twice, are joined to nothing, have a large opening, a deep cut, a taper or a bend, or lie in a rigid floor (see [Limits](#limits)). |
 | 2 | The building could not be analysed, or something in the command is wrong. The message says what. |
 | 3 | Loadpath itself made a mistake. Please report it. |
 
@@ -86,6 +86,11 @@ frames that is just as good, and with 40 mm of error it is better in four of sev
 
 - Steel members only. Concrete and timber carry load but are not checked. Connections, base plates, foundations, fire, fatigue and
   earthquake detailing are not looked at.
+- Members are analysed and checked as straight bars with their whole section. Small losses are left out and noted: holes up to 40 mm
+  long, and copes and slanted ends that reach no farther in than the section is deep or wide, whichever is more. At every place three
+  quarters of the web's depth have to be left, and three quarters of the area, where flanges coped at a pinned end of a beam do not count.
+  A member that loses more, is tapered or bent, or has an opening whose shape cannot be read counts as "not fully checked", never as
+  passed, and the reason is given.
 - Walls, slabs and footings are not read. Floors are found from the beams around them.
 - Floors are taken as rigid in their own plane, and the model then has no force along the beams in them. That part of the check stays
   open, so these beams count as "not fully checked", never as passed; the summary says how many passed all else. `"rigidFloors": false`

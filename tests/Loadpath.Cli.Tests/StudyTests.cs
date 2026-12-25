@@ -326,6 +326,49 @@ public class StudyTests
         Assert.False((whole with { Building = house with { Members = [.. house.Members.Select(m => m with { End = m.Start + 0.01 * (m.End - m.Start) })] } }).AllPassed);
     }
 
+    /// <summary>What was analysed is a straight member with its whole section. Where the file draws something else, that is no pass.</summary>
+    [Fact]
+    public void A_member_that_is_not_drawn_as_it_was_analysed_does_not_pass()
+    {
+        const string Why = "an opening is too large";
+        PhysicalModel house = House();
+        house = house with { Members = [.. house.Members.Select(m => m.Id is "S1" or "C00" ? m with { NotAsDrawn = Why } : m)] };
+        StudyResult study = Study.Run(house, Loose);
+        Assert.False(study.AllPassed);
+        Assert.Equal([Verdict.Partly, Verdict.Partly], [study.Verdicts["S1"], study.Verdicts["C00"]]);
+        Assert.Contains("Members checked: 20 passed, 0 failed, 2 not fully checked; 0 not checked at all", Summed(study), StringComparison.Ordinal);
+        foreach (MemberCheck check in study.Checks)
+        {
+            bool drawn = check.Member != "S1" && !check.Member.StartsWith("C00", StringComparison.Ordinal);
+            Assert.Equal(drawn ? Outcome.Passed : Outcome.NotChecked, check.Outcome);
+            Assert.Equal(drawn ? 0 : 1, check.Checks.Count(c => c.Reason == Why));
+            Assert.NotNull(check.Governing?.Ratio); // the rest is still shown
+        }
+        Assert.Contains($"Section as drawn: {Why}", ViewerData.Json(study), StringComparison.Ordinal);
+
+        // A rigid floor hides something else about the same beam. That must not be all that is said about it.
+        StudyResult rigid = Study.Run(house, Plain);
+        Assert.False(rigid.Checks.Single(c => c.Member == "S1").PassedButForAxialForce);
+        Assert.Contains($"the rigid floor hides the force along this beam; Section as drawn: {Why}", ViewerData.Json(rigid), StringComparison.Ordinal);
+    }
+
+    /// <summary>Beams are coped to fit between the flanges of others, where they are pinned. A rigid joint needs the flanges.</summary>
+    [Fact]
+    public void Coped_flanges_matter_where_a_joint_is_rigid()
+    {
+        PhysicalModel house = House();
+        house = house with { Members = [.. house.Members.Select(m => m.Role == MemberRole.Beam ? m with { StartCoped = true, EndCoped = m.Id != "G0/1" } : m)] };
+        Assert.True(Study.Run(house, Loose).AllPassed);
+
+        StudyResult study = Study.Run(house, Loose with { Joints = new() { BeamToColumn = JointChoice.Rigid } });
+        Assert.Equal(Fixity.Rigid, study.Joined.Decisions.Single(d => d.Member == "G0/1" && d.End == MemberEnd.End).Fixity);
+        Assert.Equal("its flanges are cut away at the start, where the joint is taken as rigid", Said("G0/1"));
+        Assert.Equal("its flanges are cut away at the start, where the joint is taken as rigid; its flanges are cut away at the end, where the joint is taken as rigid", Said("G6/1"));
+        Assert.Null(Said("S1")); // between girders, and pinned
+
+        string? Said(string member) => study.Checks.Single(c => c.Member == member).Checks.SingleOrDefault(c => c.Name == "Section as drawn")?.Reason;
+    }
+
     /// <summary>A beam in a rigid floor has no force along its axis in the model. That is not the same as having none.</summary>
     [Fact]
     public void Forces_that_a_rigid_floor_hides_are_not_checked()

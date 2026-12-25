@@ -17,6 +17,9 @@ internal sealed class Members
     private readonly Bodies bodies;
     private readonly Materials materials;
 
+    /// <summary>What a body lost, by its cuts, which are one list for all members with that body.</summary>
+    private readonly Dictionary<(IReadOnlyList<(Cut, bool)> Cuts, SectionShape Shape, bool FlangesCount), Loss> losses = [];
+
     public Members(IfcData data, Relations relations)
     {
         this.data = data;
@@ -35,7 +38,8 @@ internal sealed class Members
         Affine placement = placements.OfElement(element);
         MaterialUse material = materials.Read(relations.MaterialOf(element));
         (Vec3 Start, Vec3 End)? axis = Axis(element);
-        Straight member = (Shape(element, axis, material) with { Rim = [] }).Moved(placement);
+        Straight unplaced = Shape(element, axis, material) with { Rim = [] };
+        Straight member = unplaced.Moved(placement);
         RequireSound(member);
         if (member.Openwork is double area)
         {
@@ -46,11 +50,6 @@ internal sealed class Members
                 "envelope-only",
                 "the section is not the same all along, so only its envelope is known, whose area and stiffness are too high; "
                     + share);
-        }
-
-        if (relations.OpeningsIn(element) is > 0 and int openings)
-        {
-            data.Remarks.Note("openings-ignored", $"{openings} openings in the member are not taken into account");
         }
 
         Vec3? axisStart = null;
@@ -74,6 +73,7 @@ internal sealed class Members
                 "the member belongs to a stair, a railing or a facade, and may not be part of the frame");
         }
 
+        Loss loss = Lost(element, unplaced, member, role);
         string?[] names = [element[2].Text, element[4].Text, element[7].Text];
         string name = names.FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) ?? "";
         string? storey = relations.StoreyOf(element);
@@ -81,7 +81,82 @@ internal sealed class Members
             id, name, role, member.Start, member.End, member.Up, member.Shape, material.Name, storey, axisStart, axisEnd, [])
         {
             OpenworkArea = member.Openwork,
+            NotAsDrawn = data.Remarks.Difference,
+            StartCoped = loss.StartCoped,
+            EndCoped = loss.EndCoped,
         };
+    }
+
+    /// <summary>What cuts and openings take from the section, with a warning if it is more than the checks may overlook.</summary>
+    private Loss Lost(StepRecord element, Straight unplaced, Straight member, MemberRole role)
+    {
+        List<(Cut Cut, bool IsEnd)> cuts = [.. member.Cuts];
+        IReadOnlyList<StepRecord?> openings = relations.OpeningsIn(element);
+        int unknown = 0;
+        foreach (StepRecord? opening in openings)
+        {
+            if (TakenBy(opening) is IReadOnlyList<Cut> taken)
+            {
+                cuts.AddRange(taken.Select(cut => (cut, false)));
+            }
+            else
+            {
+                unknown++;
+            }
+        }
+
+        if (openings.Count > 0)
+        {
+            data.Remarks.Note("openings-ignored", $"{openings.Count} openings in the member are not taken into account");
+        }
+
+        if (unknown > 0)
+        {
+            data.Remarks.Differs("opening-unreadable", $"{unknown} openings in the member have no shape that can be measured");
+        }
+
+        // A lattice is not checked, whatever is cut from it.
+        bool flangesCount = role != MemberRole.Beam;
+        Loss loss = member.Openwork is not null ? default
+            : openings.Count > unknown ? Losses.Of(member with { Cuts = cuts }, flangesCount, data.Spend)
+            : InBody(unplaced, flangesCount);
+        if (!loss.IsSmall)
+        {
+            data.Remarks.Differs(
+                "section-cut", $"cuts and openings in the member are too large to be left out: {loss}; the whole section is used");
+        }
+
+        return loss;
+    }
+
+    private Loss InBody(Straight member, bool flangesCount)
+    {
+        (IReadOnlyList<(Cut, bool)>, SectionShape, bool) key = (member.Cuts, member.Shape, flangesCount);
+        if (!losses.TryGetValue(key, out Loss loss))
+        {
+            losses[key] = loss = Losses.Of(member, flangesCount, data.Spend);
+        }
+
+        return loss;
+    }
+
+    /// <summary>The cuts that make an opening, in the coordinates of the building, or null if they cannot be read.</summary>
+    private IReadOnlyList<Cut>? TakenBy(StepRecord? opening)
+    {
+        try
+        {
+            if (opening is null || Representation(opening, r => IsBody(r) || r[1].Text == "Reference") is not StepRecord body)
+            {
+                return null;
+            }
+
+            Affine placement = placements.OfElement(opening);
+            return [.. bodies.CutsBy(body).Select(cut => cut.Moved(placement))];
+        }
+        catch (Unreadable failure) when (failure.Code != "too-complex")
+        {
+            return null;
+        }
     }
 
     private static string? Predefined(StepValue value) =>

@@ -89,7 +89,7 @@ public class WindTests
     public void Says_how_much_the_frame_gets_and_when_it_gets_nothing()
     {
         LoadedFrame hall = Skeleton.Hall().Load(new() { Wind = 1000 });
-        Assert.Contains(hall.Notes, n => n.Contains("Along X it meets 200 m² and along Y 300 m²", StringComparison.Ordinal) && n.Contains("100 and 150 m²", StringComparison.Ordinal));
+        Assert.Contains(hall.Notes, n => n.Contains("along X and Y, in both directions. Along X it meets 200 m² and along Y 300 m²", StringComparison.Ordinal) && n.Contains("100 and 150 m²", StringComparison.Ordinal));
         LoadedFrame posts = new Skeleton().Posts("alone", 0, 0, 0, 4, 6, 6).Load(new() { Wind = 1000 });
         Assert.Contains(posts.Findings, f => f is { Severity: Severity.Error, Code: "no-wind" });
     }

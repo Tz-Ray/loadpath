@@ -92,7 +92,7 @@ public class LoadTests
 
     /// <summary>
     /// Four cantilever columns under a heavy roof. In first order the wind gives each 1.5 kN x 4 m = 6 kNm at its foot, on the moved
-    /// structure about twice that. C2.2b(4) of AISC 360-16 then wants the notional loads as well.
+    /// structure about twice that. C2.2b(d) of AISC 360-16 then wants the notional loads as well.
     /// </summary>
     [Fact]
     public void Slender_frames_get_notional_loads_beside_the_wind()

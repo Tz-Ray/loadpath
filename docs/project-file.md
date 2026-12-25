@@ -69,7 +69,7 @@ each other above a common floor, and structures that are not joined, do not shel
 enclose no bay, the wall goes on across gaps of up to 12 m. Friction, uplift and pressure inside the building are left out.
 
 **Columns out of plumb.** AISC 360-16 lets notional loads be left out beside wind and earthquake where second-order effects are
-small (C2.2b(4)). The program always adds them, in the direction of the wind or the earthquake. That is allowed and on the safe side.
+small (C2.2b(d)). The program always adds them, in the direction of the wind or the earthquake. That is allowed and on the safe side.
 
 **Rigid floors.** A floor that keeps its shape takes up the forces along the beams in it, so the analysis finds none there. Whatever
 goes through these beams in truth, such as wind on its way to a brace, is not known, and the check of each is left open at that

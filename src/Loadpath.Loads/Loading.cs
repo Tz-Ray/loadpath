@@ -207,7 +207,7 @@ public static class Loading
     /// Earthquake forces are taken as they are, without vertical shaking or overstrength.
     /// </summary>
     /// <remarks>
-    /// C2.2b(4) of AISC 360-16 lets notional loads be left out beside wind and earthquake if the frame drifts at most 1.7 times as far
+    /// C2.2b(d) of AISC 360-16 lets notional loads be left out beside wind and earthquake if the frame drifts at most 1.7 times as far
     /// on the deflected structure as in first order. They are always added here. That is allowed, it is on the safe side, and it
     /// needs no second set of combinations that depends on the outcome of the first. In a stiff frame they are small beside the wind.
     /// </remarks>
@@ -294,7 +294,7 @@ public static class Loading
         ];
         if (wind is [Wind x, Wind y])
         {
-            notes.Add(FormattableString.Invariant($"Wind: {o.Wind / 1000:0.##} kPa on the outline of the frame along X and Y, in both Directions. Along X it meets {x.Outline:0} m² and along Y {y.Outline:0} m². The lower half of the lowest storey, {x.ToGround:0} and {y.ToGround:0} m², passes its load to the ground directly."));
+            notes.Add(FormattableString.Invariant($"Wind: {o.Wind / 1000:0.##} kPa on the outline of the frame along X and Y, in both directions. Along X it meets {x.Outline:0} m² and along Y {y.Outline:0} m². The lower half of the lowest storey, {x.ToGround:0} and {y.ToGround:0} m², passes its load to the ground directly."));
         }
         if (o.SeismicCoefficient > 0)
         {

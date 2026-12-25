@@ -105,7 +105,7 @@ public class LoadingTests
         Assert.DoesNotContain("NX(D)", c.Factors.Keys);
     }
 
-    /// <summary>C2.2b(4) of AISC 360-16 wants them beside wind and earthquake where the frame is slender, pushing the same way.</summary>
+    /// <summary>C2.2b(d) of AISC 360-16 wants them beside wind and earthquake where the frame is slender, pushing the same way.</summary>
     [Fact]
     public void Notional_loads_push_with_the_wind()
     {

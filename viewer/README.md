@@ -17,8 +17,9 @@ data is described in [docs/viewer-data.md](../docs/viewer-data.md).
 
 A click on a member opens its data, governing check, diagrams along its length, and how its two ends were joined.
 
-A member that was not checked is hatched, never coloured like one that passes. The heights beside the building are those of the axes
-of beams and of the lowest support; the data does not say where the storeys themselves are.
+A member that was not checked is hatched, never coloured like one that passes. One that passes every check but the one that a rigid floor
+leaves open is hatched too, in a colour of its own. The heights beside the building are those of the axes of beams and of the lowest
+support; the data does not say where the storeys themselves are.
 
 ## Commands
 

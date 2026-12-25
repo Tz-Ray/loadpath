@@ -73,7 +73,7 @@ function byUtilisation({ doc }: Model): Colouring {
     const classes = [
         ...UTILISATION.map(({ label, colour }) => ({ label, colour })),
         { label: 'Fails: above 1.00', colour: FAILED },
-        { label: 'Passes but for one check', colour: PARTLY, striped: true },
+        { label: 'Passes all but one', colour: PARTLY, striped: true },
         { label: 'Not checked', colour: UNCHECKED, striped: true },
         { label: 'No check needed', colour: NEUTRAL },
     ];
